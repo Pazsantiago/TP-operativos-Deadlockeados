@@ -20,6 +20,40 @@ int main(int argc, char* argv[]) {
     //Query control intenta conectarse con Master
     conexion_master = conectarse_a_modulo("MASTER", qc_config.ip_master, qc_config.puerto_master, QC_CON_MASTER, logger_de_comunicacion);
 
+    //ejemplo de recepcion de datos con deserializacion:
+
+        paquete* pack = recibir_paquete(conexion_master);
+
+        if (pack == NULL)
+        {
+            perror("Error al recibir paquete de CPU");
+            exit(EXIT_FAILURE);
+        }
+
+        switch (pack->cod_op)
+        {
+        case NUMERO:
+        {
+            uint32_t numero;
+            payload_read(pack->payload, &numero, sizeof(numero));
+            log_info(logger,"El numero recibido por memoria es %d", numero);
+        }
+        case TEXTO:
+        {
+            char* texto = payload_read_string(pack->payload);
+            log_info(logger,"Texto recibido de memoria: %s", texto);
+            break;
+        }
+        
+        default:
+            log_error(logger, "Operacion de memoria desconocida");
+            break;
+        }
+
+        payload_destroy(pack->payload);
+        liberar_paquete(pack);
+
+
     //liberar_qc();
 
     return 0;

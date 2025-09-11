@@ -32,15 +32,38 @@ int main(int argc, char* argv[]) {
     log_debug(logger_de_comunicacion, "MODULO QUERY CONTROL CONECTO CON MASTER EXITOSAMENTE!");
 
     // MASTER espera que WORKER se conecte
-    conexion_con_worker = esperar_conexion_de(WORKER_CON_MASTER, master_server);
+    // conexion_con_worker = esperar_conexion_de(WORKER_CON_MASTER, master_server);
 
-    if(conexion_con_qc < 0) {
-        log_error(logger_de_comunicacion, "MODULO WORKER NO PUDO CONECTARSE CON MASTER!");
-        liberar_master();
+    // if(conexion_con_qc < 0) {
+    //     log_error(logger_de_comunicacion, "MODULO WORKER NO PUDO CONECTARSE CON MASTER!");
+    //     liberar_master();
+    //     exit(EXIT_FAILURE);
+    // }
+
+    // log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
+
+    //ejemplo de envio de datos con serializacion:
+    int num = 7;
+    int tam = sizeof(int);
+
+    // char* string = "porfa que ande";
+    // int tam = strlen(string) + sizeof(uint32_t) + 1;
+
+    payload *payload = payload_create(tam);
+
+    //payload_add(payload, &num, sizeof(int));
+    payload_add(payload, &num, tam);
+
+    paquete* pack = crear_paquete(NUMERO, payload);
+
+    if(enviar_paquete(conexion_con_qc, pack) != OK){
+        printf("fallo al enviar el paquete a memoria");
         exit(EXIT_FAILURE);
     }
 
-    log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
+    payload_destroy(payload);
+    liberar_paquete(pack);
+    //fin de ejemplo
 
 
     //liberar_master()

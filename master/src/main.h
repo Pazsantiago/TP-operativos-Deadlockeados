@@ -3,6 +3,8 @@
 
 #include "utils/utils.h"
 #include "utils/servidor.h"
+#include "utils/serializacion.h"
+
 
 void load_master_config(char* path);
 void liberar_master();

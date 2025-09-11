@@ -34,6 +34,13 @@ typedef enum {
     HANDSHAKE_ERROR
 } conexion_t; // Tipo de conexión especifico entre modulos
 
+typedef enum {
+    NUMERO = 1,
+    TEXTO
+} tipo_op;
+
+
+
 
 t_log* iniciar_logger(char* path, char* name, bool is_active_console, t_log_level level);
 t_config* iniciar_config(char* path);
