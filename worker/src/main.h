@@ -2,6 +2,7 @@
 #define MAIN_H_
 
 #include "utils/utils.h"
+#include "utils/serializacion.h"
 #include "utils/cliente.h"
 
 void load_worker_config(char* path);

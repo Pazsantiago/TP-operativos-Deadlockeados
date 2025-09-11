@@ -2,6 +2,7 @@
 #define MAIN_H_
 
 #include "utils/utils.h"
+#include "utils/serializacion.h"
 #include "utils/servidor.h"
 
 void load_master_config(char* path);

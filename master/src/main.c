@@ -20,17 +20,7 @@ int main(int argc, char* argv[]) {
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
 
-    // MASTER espera que QUERY CONTROL se conecte
-    conexion_con_qc = esperar_conexion_de(QC_CON_MASTER, master_server);
-
-    if(conexion_con_qc < 0) {
-        log_error(logger_de_comunicacion, "MODULO QUERY CONTROL NO PUDO CONECTARSE CON MASTER!");
-        liberar_master();
-        exit(EXIT_FAILURE);
-    }
-
-    log_debug(logger_de_comunicacion, "MODULO QUERY CONTROL CONECTO CON MASTER EXITOSAMENTE!");
-
+    
     // MASTER espera que WORKER se conecte
     conexion_con_worker = esperar_conexion_de(WORKER_CON_MASTER, master_server);
 
@@ -39,8 +29,35 @@ int main(int argc, char* argv[]) {
         liberar_master();
         exit(EXIT_FAILURE);
     }
-
+    
     log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
+   
+    // // MASTER espera que QUERY CONTROL se conecte
+    // conexion_con_qc = esperar_conexion_de(QC_CON_MASTER, master_server);
+    // if(conexion_con_qc < 0) {
+    //     log_error(logger_de_comunicacion, "MODULO QUERY CONTROL NO PUDO CONECTARSE CON MASTER!");
+    //     liberar_master();
+    //     exit(EXIT_FAILURE);
+    // }
+
+    // log_debug(logger_de_comunicacion, "MODULO QUERY CONTROL CONECTO CON MASTER EXITOSAMENTE!");
+
+
+
+    char* mensaje = "hola";
+    int valor = 1;
+    t_paquete* paquete = crear_paquete(MENSAJE, 0);
+    agregar_a_paquete_uint32(paquete, &valor);
+    enviar_paquete(paquete, conexion_con_worker);
+    
+    
+    // Recibir codigo operación
+    // Switch
+    // t_buffer* buffer = buffer_create(0);
+    // buffer -> stream = recibir_buffer(&size, cpu->cpu_fd);
+    // path = buffer_read_string(buffer);
+    // size = buffer_read_uint32(buffer);
+    // buffer_destroy(buffer);
 
 
     //liberar_master()

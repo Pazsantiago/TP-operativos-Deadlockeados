@@ -3,6 +3,7 @@
 
 #include "utils/utils.h"
 #include "utils/cliente.h"
+#include "utils/serializacion.h"
 
 void load_qc_config(char* path);
 void liberar_qc();

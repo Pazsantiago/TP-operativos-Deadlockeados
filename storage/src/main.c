@@ -29,6 +29,8 @@ int main(int argc, char* argv[]) {
         exit(EXIT_FAILURE);
     }
 
+    
+
     log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON STORAGE EXITOSAMENTE!");
 
 

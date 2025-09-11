@@ -23,6 +23,13 @@ int main(int argc, char* argv[]) {
     //WORKER intenta conectarse con STORAGE
     conexion_storage = conectarse_a_modulo("STORAGE", worker_config.ip_storage, worker_config.puerto_storage, WORKER_CON_STORAGE, logger_de_comunicacion);
 
+    uint32_t size = 0;
+    int cod_op = recibir_operacion(conexion_master);
+    t_buffer* buffer = buffer_create(0);
+    buffer -> stream = recibir_buffer(&size, conexion_master);
+    uint32_t path = buffer_read_uint32(buffer);
+    buffer_destroy(buffer);
+    printf("\nEl path es de: %d", path);
     //liberar_qc();
 
     return 0;
