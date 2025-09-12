@@ -22,7 +22,7 @@ int main(int argc, char* argv[]) {
 
     //ejemplo de recepcion de datos con deserializacion:
 
-        paquete* pack = recibir_paquete(conexion_master);
+        paquete_t* pack = recibir_paquete(conexion_master);
 
         if (pack == NULL)
         {
@@ -37,6 +37,7 @@ int main(int argc, char* argv[]) {
             uint32_t numero;
             payload_read(pack->payload, &numero, sizeof(numero));
             log_info(logger,"El numero recibido por memoria es %d", numero);
+            break;
         }
         case TEXTO:
         {

@@ -42,19 +42,19 @@ int main(int argc, char* argv[]) {
 
     // log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
 
-    //ejemplo de envio de datos con serializacion:
+    //EJEMPLO de envio de datos con serializacion:
     int num = 7;
-    int tam = sizeof(int);
+    int tam_numero = sizeof(int);
 
-    // char* string = "porfa que ande";
-    // int tam = strlen(string) + sizeof(uint32_t) + 1;
+    char* string = "porfa que ande";
+    int tam_string = strlen(string) + sizeof(uint32_t) + 1;
 
-    payload *payload = payload_create(tam);
+    payload_t *payload = payload_create(tam_string);
 
-    //payload_add(payload, &num, sizeof(int));
-    payload_add(payload, &num, tam);
+    // payload_add(payload, &num, sizeof(int));
+    payload_add_string(payload, string);
 
-    paquete* pack = crear_paquete(NUMERO, payload);
+    paquete_t* pack = crear_paquete(TEXTO, payload);
 
     if(enviar_paquete(conexion_con_qc, pack) != OK){
         printf("fallo al enviar el paquete a memoria");

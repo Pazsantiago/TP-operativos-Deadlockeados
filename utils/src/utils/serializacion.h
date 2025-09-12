@@ -7,24 +7,24 @@ typedef struct {
     uint32_t size; 
     uint32_t offset; 
     void* stream;    
-} payload;
+} payload_t;
 
 typedef struct {
 	uint32_t cod_op;
-	payload* payload;
-} paquete;
+	payload_t* payload;
+} paquete_t;
 
 
-payload *payload_create(uint32_t size);
-paquete *crear_paquete(uint32_t operacion, payload *payloadCreado);
-void payload_add(payload *payload, void *data, uint32_t size);
-void payload_add_string(payload *payload, char* string);
-void payload_read(payload *payload, void *data, uint32_t size);
-char* payload_read_string(payload *payload);
-int enviar_paquete(int socket, paquete *paquete);
-paquete *recibir_paquete(int socket);
-void payload_destroy(payload *payload);
-void liberar_paquete(paquete *paquete);
+payload_t *payload_create(uint32_t size);
+paquete_t *crear_paquete(uint32_t operacion, payload_t *payloadCreado);
+void payload_add(payload_t *payload, void *data, uint32_t size);
+void payload_add_string(payload_t *payload, char* string);
+void payload_read(payload_t *payload, void *data, uint32_t size);
+char* payload_read_string(payload_t *payload);
+int enviar_paquete(int socket, paquete_t *paquete);
+paquete_t *recibir_paquete(int socket);
+void payload_destroy(payload_t *payload);
+void liberar_paquete(paquete_t *paquete);
 
 
 #endif
