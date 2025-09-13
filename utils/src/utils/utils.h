@@ -36,7 +36,8 @@ typedef enum {
 
 typedef enum {
     NUMERO = 1,
-    TEXTO
+    TEXTO,
+    MANDAR_ID
 } tipo_op;
 
 

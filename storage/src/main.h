@@ -18,4 +18,10 @@ typedef struct {
     char* log_level;
 } t_storage_config;
 
+typedef struct{
+    int id;
+    int conexion_worker;    
+} t_worker;
+
+
 #endif

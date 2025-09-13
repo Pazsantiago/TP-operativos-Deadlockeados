@@ -21,4 +21,5 @@ typedef struct {
     char* log_level;
 } t_worker_config;
 
+
 #endif

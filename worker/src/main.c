@@ -4,13 +4,13 @@ t_config* config;
 t_worker_config worker_config;
 t_log* logger;
 t_log* logger_de_comunicacion;
-int conexion_master, conexion_storage;
+int conexion_master, conexion_storage, id_worker;
 
 int main(int argc, char* argv[]) {
     
     printf("=== INICIANDO WORKER ===\n");
 
-    //iniciamos la config
+    // iniciamos la config
     load_worker_config("worker.config");
 
     //iniciamos los loggers
@@ -18,10 +18,24 @@ int main(int argc, char* argv[]) {
     logger_de_comunicacion = iniciar_logger("worker_debug.log", "WORKER", 1, LOG_LEVEL_DEBUG);
 
     //WORKER intenta conectarse con MASTER
-    conexion_master = conectarse_a_modulo("MASTER", worker_config.ip_master, worker_config.puerto_master, WORKER_CON_MASTER, logger_de_comunicacion);
+    //conexion_master = conectarse_a_modulo("MASTER", worker_config.ip_master, worker_config.puerto_master, WORKER_CON_MASTER, logger_de_comunicacion);
 
     //WORKER intenta conectarse con STORAGE
     conexion_storage = conectarse_a_modulo("STORAGE", worker_config.ip_storage, worker_config.puerto_storage, WORKER_CON_STORAGE, logger_de_comunicacion);
+      
+    int id_worker = (*argv[2]) - '0';
+    payload_t* payload = payload_create(sizeof(id_worker)); 
+    payload_add(payload, &id_worker, sizeof(id_worker));
+    paquete_t* pack = crear_paquete(MANDAR_ID, payload);
+
+    if(enviar_paquete(conexion_storage, pack) != OK){
+        printf("fallo al enviar el paquete a memoria");
+        exit(EXIT_FAILURE);
+    }
+
+    payload_destroy(payload);
+    liberar_paquete(pack);
+
 
     //liberar_qc();
 
