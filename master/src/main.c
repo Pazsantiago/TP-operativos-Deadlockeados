@@ -6,6 +6,7 @@ t_log* logger;
 t_log* logger_de_comunicacion;
 int master_server, conexion_con_qc, conexion_con_worker;
 
+
 int main(int argc, char* argv[]) {
     
     printf("=== INICIANDO MASTER ===\n");
