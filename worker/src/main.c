@@ -1,4 +1,5 @@
 #include "main.h"
+#include <memoria.h>
 
 t_config* config;
 t_worker_config worker_config;
@@ -23,7 +24,7 @@ int main(int argc, char* argv[]) {
     //WORKER intenta conectarse con STORAGE
     conexion_storage = conectarse_a_modulo("STORAGE", worker_config.ip_storage, worker_config.puerto_storage, WORKER_CON_STORAGE, logger_de_comunicacion);
 
-    //liberar_qc();
+    //liberar_qc();    
 
     return 0;
 }
