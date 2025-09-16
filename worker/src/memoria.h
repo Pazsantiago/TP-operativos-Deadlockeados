@@ -3,6 +3,11 @@
 
 #include <utils/utils.h>
 
+// configuración de la memoria interna
+typedef enum{
+    LRU,
+    CLOCK_M
+} t_algoritmo;
 //Estructura de una página
 typedef struct{
     uint32_t numero_pagina;
@@ -20,7 +25,6 @@ typedef struct{
     t_list* paginas;
 }t_tabla_paginas;
 
-// configuración de la memoria interna
 typedef struct{
     void* memoria;
     uint32_t tam_memoria;
@@ -29,19 +33,35 @@ typedef struct{
     bool* marcos_ocupados; //bitmap
     t_list* tabla_paginas;
     uint32_t puntero_clock;
+    t_algoritmo algoritmo; // LRU o CLOCK-M
 }t_memoria_interna;
+typedef struct{
+    bool fallo_pagina;
+    bool requiere_flush;
+    t_pagina* pagina;
+    uint32_t marco_victima;
+} t_resultado_memoria;
 
-t_memoria_interna* crear_memoria(uint32_t tam_memoria, uint32_t tam_pagina);
+//Crea la memoría recibiendo el tamaño de página y el argoritmo definidos por config
+t_memoria_interna* crear_memoria(uint32_t tam_memoria, uint32_t tam_pagina, char* algoritmo);
+//Destruye y libera todos los elementos de la estructura de memoria
 void destruir_memoria(t_memoria_interna* memoria);
-
-void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pagina);
+//Realiza una lectura de la memoria segun file, tag y nro de pagina, devolviendo si hubo fallo de página, si se requiere flush, la página victima y el marco donde se encuentra
+t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* tag, int nro_pagina);
+//Realiza una escritura en la memoria segun file, tag y nro de pagina y devuelve si hubo fallo de página, si se requiere flush, la página victima y el marco donde se encuentra
+t_resultado_memoria escribir_memoria(t_memoria_interna* memoria, char* file, char* tag, uint32_t nro_pagina, void* dato, uint32_t size);
+//Carga los datos de la página solicitada en el marco indicado
+void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pagina, int marco, void* datos, uint32_t size);
 int buscar_marco_libre(t_memoria_interna* memoria);
 int buscar_marco_lru(t_memoria_interna* memoria);
 int buscar_marco_clok_m(t_memoria_interna* memoria);
 void mostrar_estado_pagina(t_memoria_interna* memoria);
-t_pagina* iniciar_pagina(t_memoria_interna* memoria, char* file, char* tag, int marco, int nro_pagina);
+//Devuelve una tabla según file y tag existente o crea una
 t_tabla_paginas* traer_tabla(t_memoria_interna* memoria, char* file, char* tag);
-t_pagina* leer_memoria(t_memoria_interna* memoria, char* file, char* tag, uint32_t nro_pagina);
-void escribir_memoria(t_memoria_interna* memoria, char* file, char* tag, uint32_t nro_pagina, void* dato, uint32_t size);
-
+//Devuelve la página buscada por número o NULL
+t_pagina* buscar_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina);
+//Devuelve la página buscada por marco o NULL
+t_pagina* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco);
+//convierte el char* del algoritmo de reemplazo por un enum del tipo t_algoritmo
+t_algoritmo string_a_enum(char* str);
 #endif
