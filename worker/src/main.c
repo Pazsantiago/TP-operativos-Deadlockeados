@@ -38,7 +38,7 @@ int main(int argc, char* argv[]) {
     liberar_paquete(pack);
 
 
-    //liberar_qc();    
+    //liberar_qc();        
 
     return 0;
 }

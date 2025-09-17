@@ -46,6 +46,8 @@ typedef struct{
 t_memoria_interna* crear_memoria(uint32_t tam_memoria, uint32_t tam_pagina, char* algoritmo);
 //Destruye y libera todos los elementos de la estructura de memoria
 void destruir_memoria(t_memoria_interna* memoria);
+//Funcion utilizada para destruir las tablas de la memoria
+void destruir_tabla (void* elemento);
 //Realiza una lectura de la memoria segun file, tag y nro de pagina, devolviendo si hubo fallo de página, si se requiere flush, la página victima y el marco donde se encuentra
 t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* tag, int nro_pagina);
 //Realiza una escritura en la memoria segun file, tag y nro de pagina y devuelve si hubo fallo de página, si se requiere flush, la página victima y el marco donde se encuentra

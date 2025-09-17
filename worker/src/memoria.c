@@ -16,8 +16,15 @@ t_memoria_interna* crear_memoria(uint32_t tam_memoria, uint32_t tam_pagina, char
 void destruir_memoria(t_memoria_interna* memoria){
     free(memoria->memoria);
     free(memoria->marcos_ocupados);
-    list_destroy_and_destroy_elements(memoria->tabla_paginas,free);
+    list_destroy_and_destroy_elements(memoria->tabla_paginas,destruir_tabla);
     free(memoria);
+}
+void destruir_tabla (void* elemento){
+    t_tabla_paginas* tabla = (t_tabla_paginas*) elemento;
+    free(tabla->file);
+    free(tabla->tag);
+    list_destroy_and_destroy_elements(tabla->paginas, free);
+    free(tabla);
 }
 t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* tag, int nro_pagina){
     t_resultado_memoria respuesta = {0}; //inicializo en cero
@@ -29,6 +36,17 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
     t_tabla_paginas* tabla = traer_tabla(memoria, file, tag);
     //Busco la página en la tabla
     t_pagina* pagina = buscar_pagina(tabla, nro_pagina);
+    //Si la página no está en la tabla la cargo
+    if (pagina == NULL){
+        pagina = malloc(sizeof(t_pagina));
+        pagina->numero_pagina = nro_pagina;
+        pagina->presente = false;
+        pagina->uso = false;
+        pagina->modificado = false;
+        pagina->marco = -1;
+        pagina->tiempo = 0;
+        list_add(tabla->paginas,pagina);
+    }    
     //Si la página está en memoria actualizo su uso y el tiempo (En caso de LRU) retorno la respuesta
     if (pagina != NULL && pagina->presente){
         pagina->uso = true;
@@ -38,11 +56,11 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
     }
     //En caso de fallo de página
     respuesta.fallo_pagina = true;
-    //Si la página existe en la tabla pero no está presente
-    if (pagina != NULL && !pagina->presente){
-        //Para cargarla veo si hay marcos líbres o hay que reemplazar
+    //Si la página existe en la tabla pero no está presente    
+    if (pagina != NULL && !pagina->presente ){
+        //Para cargarla veo si hay marcos líbres o hay que reemplazar        
         int marco = buscar_marco_libre(memoria);
-        //Sino 
+        //Si no 
         if (marco == -1){
             switch (memoria->algoritmo){
             case LRU:
@@ -50,15 +68,19 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
                 break;
             case CLOCK_M:
                 marco = buscar_marco_clok_m(memoria);
+                if (marco == -1){
+                    marco = buscar_marco_clok_m(memoria);
+                }                
                 break;
             }            
             respuesta.marco_victima = marco;   
             //Si la victima estaba modificada corresponde flush
             t_pagina* victima = buscar_pagina_por_marco(memoria, marco);
             if (victima != NULL && victima->modificado){
-                respuesta.requiere_flush = true;
-            }                 
-        } 
+                respuesta.requiere_flush = true;                
+            }
+        }
+        
     }
     return respuesta;
 }
@@ -74,7 +96,10 @@ t_resultado_memoria escribir_memoria(t_memoria_interna* memoria, char* file, cha
     //Si la página está en memoria
     t_pagina* pagina = respuesta.pagina;
     void* destino = memoria->memoria + (pagina->marco * memoria->tam_pagina);
-    memcpy(destino, dato, size);
+    //Limpio la página
+    memset(destino, 0, memoria->tam_pagina);
+    //Escribo el contenido
+    memcpy(destino, dato, size <= memoria->tam_pagina ? size : memoria->tam_pagina);
 
     pagina->uso = true;
     pagina->modificado = true;
@@ -82,6 +107,11 @@ t_resultado_memoria escribir_memoria(t_memoria_interna* memoria, char* file, cha
     return respuesta;
 }
 void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pagina, int marco, void* datos, uint32_t size){
+    if (marco < 0 || marco > memoria->cant_marcos){
+        fprintf(stderr,"ERROR: Marco %d invalido", marco);
+        return;
+    }
+    
     t_tabla_paginas* tabla = traer_tabla(memoria, file, tag);
     t_pagina* pagina = buscar_pagina(tabla,nro_pagina);
     if (pagina == NULL){
@@ -89,6 +119,19 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
         pagina->numero_pagina = nro_pagina;
         list_add(tabla->paginas, pagina);
     }
+    void* destino = memoria->memoria + (marco * memoria->tam_pagina);
+    //limpio la página antes de copiar
+    t_pagina* pagina_a_reemplazar = buscar_pagina_por_marco(memoria,marco);
+    if (pagina_a_reemplazar != NULL){
+        if (pagina_a_reemplazar->presente){
+            pagina_a_reemplazar->presente = false;
+        } 
+    }
+       
+    memset(destino,0,memoria->tam_pagina);
+    //copio hasta el tamaño de página
+    memcpy(destino, datos, size <= memoria->tam_pagina ? size: memoria->tam_pagina);
+
     pagina->presente = true;
     pagina->marco = marco;
     pagina->uso = true;
@@ -130,43 +173,34 @@ int buscar_marco_lru(t_memoria_interna* memoria){
 int buscar_marco_clok_m(t_memoria_interna* memoria){
     int n = memoria->cant_marcos;
     int marco_respaldo = -1;
-
     //Recorro dos vueltas de reloj
     for (int i = 0; i < 2*n; i++){
         int vuelta = i/n; // va a dar 0 siempre la primer vuelta y 1 la segunda
-        int marco_actual = memoria->puntero_clock;
-
-        t_pagina* pagina_a_modificar = NULL;
+        int marco_actual = memoria->puntero_clock;        
         //busco la pagina apuntada por el clock
-        for (int j = 0; j < list_size(memoria->tabla_paginas); j++){
-            t_tabla_paginas* tabla = list_get(memoria->tabla_paginas, i);
-            for (int k = 0; k < list_size(tabla->paginas); k++){
-                t_pagina* pagina = list_get(tabla->paginas, j);
-                if (pagina->presente && pagina->marco == marco_actual){
-                    pagina_a_modificar = pagina;
-                    break;
-                }            
-            }        
-        }
-
+        t_pagina* pagina_a_modificar = buscar_pagina_por_marco(memoria,marco_actual);        
         if (pagina_a_modificar != NULL){
+            //Primer vuelta
             if (vuelta == 0){
                 //Si no tiene el bit de uso ni el bit de modificado es la página indicada.
                 if (!pagina_a_modificar->uso && !pagina_a_modificar->modificado){
+                    int marco_victima = memoria->puntero_clock;
                     memoria->puntero_clock = (marco_actual+1) % n;
-                    return marco_actual;
+                    return marco_victima;   
                 }
-                //Si no tiene el bit de uso
                 if (!pagina_a_modificar->uso && pagina_a_modificar->modificado && marco_respaldo == -1){
-                    marco_respaldo = marco_actual; //posible marco victuma si no encuentra a nadie en esta vbuelta                    
-                }   
+                    marco_respaldo = marco_actual;
+                }
+                
             }
+            //Segunda vuelta
             else{
                 if (pagina_a_modificar->uso){
-                    pagina_a_modificar->uso = false;
+                    pagina_a_modificar->uso = false;                    
                 } else {
+                    int marco_victima = memoria->puntero_clock;
                     memoria->puntero_clock = (marco_actual+1) % n;
-                    return marco_actual;
+                    return marco_victima;
                 }
             }
         }
@@ -174,11 +208,11 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
         memoria->puntero_clock = (memoria->puntero_clock+1) % n;          
     }
     if (marco_respaldo != -1){
-        //avanzo el clock
-        memoria->puntero_clock = (marco_respaldo+1) % n;        
+        memoria->puntero_clock = (marco_respaldo+1) % n;
         return marco_respaldo;
-    }    
-    return -1;
+    }
+      
+    return -1; // No encontró ninguna página, si pasa debería correr de nuevo el algoritmo
 }
 void mostrar_estado_pagina(t_memoria_interna* memoria){
     printf("Estado de páginas:\n");
@@ -228,9 +262,8 @@ t_pagina* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco){
         t_tabla_paginas* tabla = list_get(memoria->tabla_paginas,i);
         for (int j = 0; j < list_size(tabla->paginas); j++){
             t_pagina* pagina = list_get(tabla->paginas,j);
-            if (pagina->marco == marco && pagina->presente){
-                pagina->presente = false;
-                return pagina;
+            if (pagina->presente && pagina->marco == marco){
+                return pagina;                        
             }            
         }        
     }
