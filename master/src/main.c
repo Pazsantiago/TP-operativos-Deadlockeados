@@ -5,6 +5,11 @@ t_master_config master_config;
 t_log* logger;
 t_log* logger_de_comunicacion;
 int master_server, conexion_con_qc, conexion_con_worker;
+t_list* qc_conectados;
+t_list* workers_conectados;
+pthread_t hilo_conexion;
+pthread_t hilo_peticiones_qc;
+pthread_t hilo_peticiones_worker;
 
 
 int main(int argc, char* argv[]) {
@@ -17,22 +22,17 @@ int main(int argc, char* argv[]) {
     //iniciamos los loggers
     logger = iniciar_logger("master.log", "MASTER", 1, LOG_LEVEL_INFO);
     logger_de_comunicacion = iniciar_logger("master_debug.log", "MASTER", 1, LOG_LEVEL_DEBUG);
+
+    //inicializamos las listas de conexiones
+    qc_conectados = list_create();
+    workers_conectados = list_create();
     
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
 
-    // MASTER espera que QUERY CONTROL se conecte
-    conexion_con_qc = esperar_conexion_de(QC_CON_MASTER, master_server);
+    // MASTER acepta conexiones y las distribuye según el handshake
+    pthread_create(&hilo_conexion, NULL, aceptar_conexiones, NULL);
 
-    if(conexion_con_qc < 0) {
-        log_error(logger_de_comunicacion, "MODULO QUERY CONTROL NO PUDO CONECTARSE CON MASTER!");
-        liberar_master();
-        exit(EXIT_FAILURE);
-    }
-
-    log_debug(logger_de_comunicacion, "MODULO QUERY CONTROL CONECTO CON MASTER EXITOSAMENTE!");
-
-    // MASTER espera que WORKER se conecte
     // conexion_con_worker = esperar_conexion_de(WORKER_CON_MASTER, master_server);
 
     // if(conexion_con_qc < 0) {
@@ -44,32 +44,159 @@ int main(int argc, char* argv[]) {
     // log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
 
     //EJEMPLO de envio de datos con serializacion:
-    int num = 7;
-    int tam_numero = sizeof(int);
+    // int num = 7;
+    // int tam_numero = sizeof(int);
 
-    char* string = "porfa que ande";
-    int tam_string = strlen(string) + sizeof(uint32_t) + 1;
+    // char* string = "porfa que ande";
+    // int tam_string = strlen(string) + sizeof(uint32_t) + 1;
 
-    payload_t *payload = payload_create(tam_string);
+    // payload_t *payload = payload_create(tam_string);
 
-    // payload_add(payload, &num, sizeof(int));
-    payload_add_string(payload, string);
+    // // payload_add(payload, &num, sizeof(int));
+    // payload_add_string(payload, string);
 
-    paquete_t* pack = crear_paquete(TEXTO, payload);
+    // paquete_t* pack = crear_paquete(TEXTO, payload);
 
-    if(enviar_paquete(conexion_con_qc, pack) != OK){
-        printf("fallo al enviar el paquete a memoria");
-        exit(EXIT_FAILURE);
-    }
+    // if(enviar_paquete(conexion_con_qc, pack) != OK){
+    //     printf("fallo al enviar el paquete a memoria");
+    //     exit(EXIT_FAILURE);
+    // }
 
-    payload_destroy(payload);
-    liberar_paquete(pack);
+    // payload_destroy(payload);
+    // liberar_paquete(pack);
     //fin de ejemplo
 
-
+    pthread_join(hilo_conexion, NULL);
+    list_destroy_and_destroy_elements(qc_conectados, free);
+    list_destroy_and_destroy_elements(workers_conectados, free);
     //liberar_master()
     return 0;
 }
+
+// server multihilo para atender las peticiones de los QC y workers
+
+t_qc* crear_referencia_a_qc(int id, int socket){
+    t_qc* nuevo_qc = malloc(sizeof(nuevo_qc)); 
+    nuevo_qc->id = id;
+    nuevo_qc->conexion_qc = socket;
+    list_add(qc_conectados, nuevo_qc);
+    return nuevo_qc;
+}
+
+t_worker* crear_referencia_a_worker(int id, int socket){
+    t_worker* nuevo_worker = malloc(sizeof(nuevo_worker)); 
+    nuevo_worker->id = id;
+    nuevo_worker->conexion_worker = socket;
+    list_add(workers_conectados, nuevo_worker);
+    return nuevo_worker;
+}
+
+void* atender_qc(void* s){
+    int conexion_con_qc = *(int*)s;
+    t_qc* qc_actual;
+    while(1){
+        paquete_t* pack = recibir_paquete(conexion_con_qc);
+
+        if (pack == NULL)
+        {
+            perror("Error al recibir paquete de QUERY CONTROL");
+            exit(EXIT_FAILURE);
+        }
+
+        switch (pack->cod_op)
+        {
+            case MANDAR_ID:
+            {
+                int id;
+                payload_read(pack->payload, &id, sizeof(id));
+                qc_actual = crear_referencia_a_qc(id, conexion_con_qc); 
+                log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id);
+                break;
+            }
+        }
+        
+        
+        payload_destroy(pack->payload);
+        liberar_paquete(pack);
+    }
+}
+
+void* atender_worker(void* s){
+    int conexion_con_worker = *(int*)s;
+    t_worker* worker_actual;
+
+    while(1){
+        paquete_t* pack = recibir_paquete(conexion_con_worker);
+
+        if (pack == NULL)
+        {
+            perror("Error al recibir paquete de QUERY CONTROL");
+            exit(EXIT_FAILURE);
+        }
+
+        switch (pack->cod_op)
+        {
+            case MANDAR_ID:
+            {
+                int id;
+                payload_read(pack->payload, &id, sizeof(id));
+                worker_actual = crear_referencia_a_worker(id, conexion_con_worker); 
+                log_info(logger, "\nNuevo worker conectado: con id: %d", worker_actual->id);
+                break;
+            }
+        }
+        
+        
+        payload_destroy(pack->payload);
+        liberar_paquete(pack);
+    }
+}
+
+void* aceptar_conexiones(){
+    while(1){
+        // MASTER espera que QUERY CONTROL se conecte
+        int conexion_con_modulo = accept(master_server, NULL, NULL);
+
+        if(conexion_con_modulo < 0) {
+            log_error(logger_de_comunicacion, "MODULO QUERY CONTROL O WORKER NO PUDO CONECTARSE CON MASTER!");
+            liberar_master();
+            exit(EXIT_FAILURE);
+        }
+
+        //mandamos el handshake para verificar
+        conexion_t handshake = handshake_con_cliente(conexion_con_modulo);
+
+        if (handshake != QC_CON_MASTER && handshake != WORKER_CON_MASTER) {
+            perror("Error en handshake!");
+            close(conexion_con_modulo);
+            close(master_server);
+            return ERROR;
+        }
+
+        switch (handshake)
+        {
+        case QC_CON_MASTER:
+        log_debug(logger_de_comunicacion, "MODULO QUERY CONTROL CONECTO CON MASTER EXITOSAMENTE!");
+            conexion_con_qc = conexion_con_modulo;
+            pthread_create(&hilo_peticiones_qc, NULL, atender_qc, &conexion_con_qc);
+            pthread_detach(hilo_peticiones_qc);
+            break;
+        
+        case WORKER_CON_MASTER:
+            log_debug(logger_de_comunicacion, "MODULO MASTER CONECTO CON MASTER EXITOSAMENTE!");
+            conexion_con_worker = conexion_con_modulo;
+            pthread_create(&hilo_peticiones_worker, NULL, atender_worker, &conexion_con_worker);
+            pthread_detach(hilo_peticiones_worker);
+            break;
+        
+        default:
+            log_error(logger_de_comunicacion, "Handshake incorrecto! Tipo recibido: %d", handshake);
+            log_error(logger_de_comunicacion, "Esperado: QC_CON_MASTER (%d) o WORKER_CON_MASTER (%d)", QC_CON_MASTER, WORKER_CON_MASTER);
+            close(conexion_con_modulo);
+            break;
+        }
+        }
+} 
 
 void load_master_config(char* path) {
 

@@ -19,7 +19,7 @@ int main(int argc, char* argv[]) {
     logger_de_comunicacion = iniciar_logger("worker_debug.log", "WORKER", 1, LOG_LEVEL_DEBUG);
 
     //WORKER intenta conectarse con MASTER
-    //conexion_master = conectarse_a_modulo("MASTER", worker_config.ip_master, worker_config.puerto_master, WORKER_CON_MASTER, logger_de_comunicacion);
+    conexion_master = conectarse_a_modulo("MASTER", worker_config.ip_master, worker_config.puerto_master, WORKER_CON_MASTER, logger_de_comunicacion);
 
     //WORKER intenta conectarse con STORAGE
     conexion_storage = conectarse_a_modulo("STORAGE", worker_config.ip_storage, worker_config.puerto_storage, WORKER_CON_STORAGE, logger_de_comunicacion);

@@ -22,40 +22,40 @@ int main(int argc, char* argv[]) {
 
     //ejemplo de recepcion de datos con deserializacion:
 
-        paquete_t* pack = recibir_paquete(conexion_master);
+        // paquete_t* pack = recibir_paquete(conexion_master);
 
-        if (pack == NULL)
-        {
-            perror("Error al recibir paquete de CPU");
-            exit(EXIT_FAILURE);
-        }
+        // if (pack == NULL)
+        // {
+        //     perror("Error al recibir paquete de CPU");
+        //     exit(EXIT_FAILURE);
+        // }
 
-        switch (pack->cod_op)
-        {
-        case NUMERO:
-        {
-            uint32_t numero;
-            payload_read(pack->payload, &numero, sizeof(numero));
-            log_info(logger,"El numero recibido por memoria es %d", numero);
-            break;
-        }
-        case TEXTO:
-        {
-            char* texto = payload_read_string(pack->payload);
-            log_info(logger,"Texto recibido de memoria: %s", texto);
-            break;
-        }
+        // switch (pack->cod_op)
+        // {
+        // case NUMERO:
+        // {
+        //     uint32_t numero;
+        //     payload_read(pack->payload, &numero, sizeof(numero));
+        //     log_info(logger,"El numero recibido por memoria es %d", numero);
+        //     break;
+        // }
+        // case TEXTO:
+        // {
+        //     char* texto = payload_read_string(pack->payload);
+        //     log_info(logger,"Texto recibido de memoria: %s", texto);
+        //     break;
+        // }
         
-        default:
-            log_error(logger, "Operacion de memoria desconocida");
-            break;
-        }
+        // default:
+        //     log_error(logger, "Operacion de memoria desconocida");
+        //     break;
+        // }
 
-        payload_destroy(pack->payload);
-        liberar_paquete(pack);
+        // payload_destroy(pack->payload);
+        // liberar_paquete(pack);
 
 
-    //liberar_qc();
+    liberar_qc();
 
     return 0;
 }
