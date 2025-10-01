@@ -28,3 +28,16 @@ void error_exit(char *message) {
     perror(message);
     exit(ERROR);
 }
+
+instruccion string_a_instruccion(char* comando) {
+    if(strcmp(comando, "CREATE") == 0) return CREATE;
+    if(strcmp(comando, "TRUNCATE") == 0) return TRUNCATE;
+    if(strcmp(comando, "WRITE") == 0) return WRITE;
+    if(strcmp(comando, "READ") == 0) return READ;
+    if(strcmp(comando, "TAG") == 0) return TAG;
+    if(strcmp(comando, "COMMIT") == 0) return COMMIT;
+    if(strcmp(comando, "FLUSH") == 0) return FLUSH;
+    if(strcmp(comando, "DELETE") == 0) return DELETE;
+    if(strcmp(comando, "END") == 0) return END;
+    return -1;
+}

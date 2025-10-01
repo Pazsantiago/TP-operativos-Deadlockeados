@@ -21,6 +21,9 @@
 #include <readline/readline.h>
 #include <assert.h>
 #include <pthread.h> // pthread_create()
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/types.h> 
 
 #define ERROR -1
 #define OK     0
@@ -37,15 +40,34 @@ typedef enum {
 typedef enum {
     NUMERO = 1,
     TEXTO,
-    MANDAR_ID
+    MANDAR_ID,
+    EJECUTAR_QUERY //master le manda a worker que ejecute una query
 } tipo_op;
 
+typedef enum {
+    CREATE,
+    TRUNCATE,
+    WRITE,
+    READ,
+    TAG,
+    COMMIT,
+    FLUSH,
+    DELETE,
+    END
+} instruccion;
 
-
+typedef struct {
+    instruccion tipo;
+    char* parametro1;  
+    char* parametro2;  
+    char* parametro3;  
+    char* parametro4;  
+} t_instruccion;
 
 t_log* iniciar_logger(char* path, char* name, bool is_active_console, t_log_level level);
 t_config* iniciar_config(char* path);
 void error_exit(char *message);
+instruccion string_a_instruccion(char* comando);
 
 #endif
 
