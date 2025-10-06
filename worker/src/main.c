@@ -240,9 +240,60 @@ void liberar_instruccion(t_instruccion* inst) {
     free(inst);
 }
 
-void instruccion_create(char* tabla, uint32_t query_id) {
-    // lógica de CREATE...
-    log_info(logger, "## Query %d: - Instrucción realizada: CREATE", query_id);
+void instruccion_create(char* file_tag, uint32_t query_id) {
+    char* nombre_archivo;
+    char* nombre_etiqueta;
+
+    // parsea para que cumpla con FILE:TAG
+    if(!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en CREATE: %s", 
+                  query_id, file_tag);
+        return;
+    }
+
+    uint32_t size = sizeof(uint32_t); 
+    size += sizeof(uint32_t) + strlen(nombre_archivo) + 1; 
+    size += sizeof(uint32_t) + strlen(nombre_etiqueta) + 1; 
+
+    payload_t* payload = payload_create(size);
+    payload_add(payload, &query_id, sizeof(uint32_t));
+    payload_add_string(payload, nombre_archivo);
+    payload_add_string(payload, nombre_etiqueta);
+
+    paquete_t* paquete = crear_paquete(OP_CREATE, payload);
+
+    if(enviar_paquete(conexion_storage, paquete) != OK) {
+        log_error(logger, "Query %d: Error al enviar CREATE a Storage", query_id);
+        free(nombre_archivo);
+        free(nombre_etiqueta);
+        payload_destroy(payload);
+        liberar_paquete(paquete);
+        return;
+    }
+
+    payload_destroy(payload);
+    liberar_paquete(paquete);
+
+    paquete_t* respuesta = recibir_paquete(conexion_storage);
+    if(respuesta == NULL) {
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para CREATE", query_id);
+        free(nombre_archivo);
+        free(nombre_etiqueta);
+        return;
+    }
+
+    if(respuesta->cod_op == OP_EXITOSA) {
+        log_info(logger, "Query %d: CREATE exitoso para %s:%s", 
+                 query_id, nombre_archivo, nombre_etiqueta);
+    } else {
+        log_error(logger, "Query %d: CREATE falló para %s:%s", 
+                  query_id, nombre_archivo, nombre_etiqueta);
+    }
+
+    payload_destroy(respuesta->payload);
+    liberar_paquete(respuesta);
+    free(nombre_archivo);
+    free(nombre_etiqueta);
 }
 
 void instruccion_truncate(char* tabla, int tamanio, uint32_t query_id) {
@@ -279,4 +330,22 @@ void instruccion_delete(char* tabla, uint32_t query_id) {
 
 void instruccion_end(uint32_t query_id) {
     log_info(logger, "## Query %d: - Instrucción realizada: END", query_id);
+}
+
+bool parsear_file_tag(char* file_tag, char** nombre_archivo, char** nombre_etiqueta) {
+    char* separador = strchr(file_tag, ':');
+    if(separador == NULL) {
+        return false;
+    }
+    
+    // Extraer nombre del archivo
+    int longitud_archivo = separador - file_tag;
+    *nombre_archivo = malloc(longitud_archivo + 1);
+    strncpy(*nombre_archivo, file_tag, longitud_archivo);
+    (*nombre_archivo)[longitud_archivo] = '\0';
+    
+    // Extraer nombre de la etiqueta
+    *nombre_etiqueta = strdup(separador + 1);
+    
+    return true;
 }

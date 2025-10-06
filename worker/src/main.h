@@ -36,5 +36,6 @@ void instruccion_commit(char* file_tag, uint32_t query_id);
 void instruccion_flush(char* file_tag, uint32_t query_id);
 void instruccion_delete(char* file_tag, uint32_t query_id);
 void instruccion_end(uint32_t query_id);
+bool parsear_file_tag(char* file_tag, char** file_name, char** tag_name);
 
 #endif

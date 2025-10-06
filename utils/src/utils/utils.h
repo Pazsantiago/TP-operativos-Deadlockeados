@@ -41,7 +41,9 @@ typedef enum {
     NUMERO = 1,
     TEXTO,
     MANDAR_ID,
-    EJECUTAR_QUERY //master le manda a worker que ejecute una query
+    EJECUTAR_QUERY, //master le manda a worker que ejecute una query
+    OP_CREATE, //worker le manda a storage la operacion create
+    OP_EXITOSA //storage le responde a worker que la operacion fue exitosa
 } tipo_op;
 
 typedef enum {
