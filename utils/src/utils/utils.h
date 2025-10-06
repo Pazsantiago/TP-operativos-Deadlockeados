@@ -43,7 +43,15 @@ typedef enum {
     MANDAR_ID,
     EJECUTAR_QUERY, //master le manda a worker que ejecute una query
     OP_CREATE, //worker le manda a storage la operacion create
-    OP_EXITOSA //storage le responde a worker que la operacion fue exitosa
+    OP_EXITOSA, //storage le responde a worker que la operacion fue exitosa
+    OP_TRUNCATE, //worker le manda a storage la operacion truncate
+    OP_TAG, //worker le manda a storage la operacion tag
+    OP_COMMIT, //worker le manda a storage la operacion commit
+    OP_FLUSH, //worker le manda a storage la operacion flush
+    OP_DELETE, //worker le manda a storage la operacion delete
+    OP_WRITE, //worker le manda a storage la operacion write
+    OP_READ, //worker le manda a storage la operacion read
+    OP_END //worker le manda a master la operacion end
 } tipo_op;
 
 typedef enum {
@@ -62,8 +70,7 @@ typedef struct {
     instruccion tipo;
     char* parametro1;  
     char* parametro2;  
-    char* parametro3;  
-    char* parametro4;  
+    char* parametro3;   
 } t_instruccion;
 
 t_log* iniciar_logger(char* path, char* name, bool is_active_console, t_log_level level);
