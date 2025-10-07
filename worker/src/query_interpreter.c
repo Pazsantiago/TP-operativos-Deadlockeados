@@ -109,7 +109,7 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
         
         // chequea si hay desalojo pendiente despues de cada instrucción
         pthread_mutex_lock(&mutex_desalojo);
-        if (desalojo_pendiente && current_query_id == query_id) {
+        if (desalojo_pendiente && query_id_actual == query_id) {
             pc_desalojo = pc_actual + 1; 
             flush_files_modificados(query_id);
             pthread_mutex_unlock(&mutex_desalojo);
@@ -382,7 +382,7 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
 
             memcpy(direccion_fisica, contenido + bytes_escritos, bytes_a_copiar);
 
-            resultado.pagina->modificada = true;
+            resultado.pagina->modificado = true;
 
             log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %ld - Valor: %.*s", query_id,
                      (long)((resultado.pagina->marco * tam_pagina) + offset_actual),
@@ -750,7 +750,7 @@ void instruccion_flush(char* file_tag, uint32_t query_id) {
     // itera sobre todas las paginas de la tabla
     for (int i = 0; i < list_size(tabla->paginas); i++) {
         t_pagina* pagina = list_get(tabla->paginas, i);
-        if (pagina->presente && pagina->modificada) {
+        if (pagina->presente && pagina->modificado) {
             uint32_t tam_pagina = memoria->tam_pagina;
             void* direccion_fisica = memoria->memoria + (pagina->marco * tam_pagina);
             void* valor_escrito = malloc(tam_pagina);
@@ -761,7 +761,7 @@ void instruccion_flush(char* file_tag, uint32_t query_id) {
 
             flush_pagina_a_storage(nombre_archivo, nombre_etiqueta, pagina->numero_pagina, pagina->marco, query_id);
 
-            pagina->modificada = false;
+            pagina->modificado = false;
 
             free(valor_escrito);
         }
@@ -866,7 +866,7 @@ void flush_files_modificados(uint32_t query_id) {
         bool tiene_modificadas = false;
         for (int j = 0; j < list_size(tabla->paginas); j++) {
             t_pagina* pagina = list_get(tabla->paginas, j);
-            if (pagina->presente && pagina->modificada) {
+            if (pagina->presente && pagina->modificado) {
                 tiene_modificadas = true;
                 break;
             }

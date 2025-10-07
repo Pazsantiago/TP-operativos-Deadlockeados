@@ -19,7 +19,7 @@ extern pthread_mutex_t mutex_desalojo;
 extern sem_t sem_desalojo;
 extern bool desalojo_pendiente;
 extern uint32_t pc_desalojo;
-extern uint32_t current_query_id;
+extern uint32_t query_id_actual;
 
 void atender_master();
 void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id);
@@ -38,5 +38,13 @@ void instruccion_delete(char* file_tag, uint32_t query_id);
 void instruccion_end(uint32_t query_id);
 
 bool parsear_file_tag(char* file_tag, char** file_name, char** tag_name);
+
+void* ejecutar_query_void(void* arg);
+void* atender_master_void(void* arg);
+
+void flush_files_modificados(uint32_t query_id);
+void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marco, uint32_t query_id);
+void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint32_t query_id);
+void enviar_lectura_a_master(char* file, char* tag, void* contenido, uint32_t tamanio, uint32_t query_id);
 
 #endif

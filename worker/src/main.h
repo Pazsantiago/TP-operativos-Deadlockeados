@@ -4,6 +4,7 @@
 #include "utils/utils.h"
 #include "utils/cliente.h"
 #include "utils/serializacion.h"
+#include "memoria.h"
 
 typedef struct {
     char* ip_master;
@@ -27,10 +28,9 @@ extern uint32_t pc;
 
 extern sem_t sem_ejecutar_query;
 extern pthread_mutex_t mutex_desalojo;
-extern sem_t sem_desalojo;
 extern bool desalojo_pendiente;
 extern uint32_t pc_desalojo;
-extern uint32_t current_query_id;
+extern uint32_t query_id_actual;
 
 extern t_memoria_interna* memoria;
 
