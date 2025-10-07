@@ -318,3 +318,13 @@ t_algoritmo string_a_enum(char* str){
         return CLOCK_M;
     }    
 }
+
+t_tabla_paginas* buscar_tabla_paginas(t_memoria_interna* memoria, char* file, char* tag) {
+    for (int i = 0; i < list_size(memoria->tabla_paginas); i++) {
+        t_tabla_paginas* tabla = list_get(memoria->tabla_paginas, i);
+        if (strcmp(tabla->file, file) == 0 && strcmp(tabla->tag, tag) == 0) {
+            return tabla;
+        }
+    }
+    return NULL;  // No crea la tabla si no existe, a diferencia de traer_tabla
+}

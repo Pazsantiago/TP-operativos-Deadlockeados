@@ -42,6 +42,7 @@ typedef enum {
     TEXTO,
     MANDAR_ID,
     EJECUTAR_QUERY, //master le manda a worker que ejecute una query
+    DESALOJAR_QUERY, //master le manda a worker que desaloje una query
     OP_CREATE, //worker le manda a storage la operacion create
     OP_EXITOSA, //storage le responde a worker que la operacion fue exitosa
     OP_TRUNCATE, //worker le manda a storage la operacion truncate
@@ -49,9 +50,11 @@ typedef enum {
     OP_COMMIT, //worker le manda a storage la operacion commit
     OP_FLUSH, //worker le manda a storage la operacion flush
     OP_DELETE, //worker le manda a storage la operacion delete
-    OP_WRITE, //worker le manda a storage la operacion write
-    OP_READ, //worker le manda a storage la operacion read
-    OP_END //worker le manda a master la operacion end
+    OP_ESCRIBIR_BLOQUE, //worker le manda a storage que escriba un bloque
+    OP_LEER_BLOQUE, //worker le manda a storage que lea un bloque
+    OP_END, //worker le manda a master la operacion end
+    RESULTADO_LECTURA, //worker le manda a master el resultado de una lectura
+    DESALOJO_WORKER //worker le manda a master el pc luego de un desalojo de query
 } tipo_op;
 
 typedef enum {

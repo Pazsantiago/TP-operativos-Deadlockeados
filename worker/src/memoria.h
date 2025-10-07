@@ -1,7 +1,7 @@
 #ifndef MEMORIA_H_
 #define MEMORIA_H_
 
-#include <utils/utils.h>
+#include "main.h"
 
 // configuración de la memoria interna
 typedef enum{

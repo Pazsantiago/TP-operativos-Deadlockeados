@@ -22,13 +22,11 @@ void atender_master() {
                 snprintf(ruta_completa, sizeof(ruta_completa), "%s/%s", 
                         worker_config.path_scripts, path_query);
                 
-                log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", 
-                        query_id, ruta_completa);
+                log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, ruta_completa);
 
                 FILE* archivo_query = fopen(ruta_completa, "r");
                 if(archivo_query == NULL) {
-                    log_error(logger, "Query %d: No se pudo abrir el archivo: %s", 
-                             query_id, ruta_completa);
+                    log_error(logger, "Query %d: No se pudo abrir el archivo: %s", query_id, ruta_completa);
                     free(path_query);
                     break;
                 }
@@ -37,6 +35,23 @@ void atender_master() {
                 
                 fclose(archivo_query);
                 free(path_query);
+                break;
+            }
+            case DESALOJAR_QUERY: {  
+                uint32_t query_id;
+                payload_read(pack->payload, &query_id, sizeof(query_id));
+
+                // flush de todos los File:Tag modificados antes de desalojar
+                flush_files_modificados(query_id);
+
+                payload_t* payload = payload_create(0);
+                payload_add(payload, &pc, sizeof(pc));  
+                paquete_t* pack = crear_paquete(DESALOJO_WORKER, payload);
+                enviar_paquete(conexion_master, pack);
+                payload_destroy(payload);
+                liberar_paquete(pack);
+
+                log_info(logger, "## Query %d: Desalojada por pedido del Master", query_id);
                 break;
             }
             default:
@@ -60,13 +75,11 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
     while(fgets(linea, sizeof(linea), archivo) != NULL) {
         linea[strcspn(linea, "\n")] = 0;
         
-        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", 
-                 query_id, pc_actual, linea);
+        log_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", query_id, pc_actual, linea);
 
         ejecutar_instruccion(linea, query_id);
         
-        log_info(logger, "## Query %d: - Instrucción realizada: %s", 
-                 query_id, linea);
+        log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea);
         
         pc_actual++;
         usleep(worker_config.retardo_memoria * 1000);
@@ -84,12 +97,10 @@ void ejecutar_instruccion(char* linea, uint32_t query_id) {
             instruccion_truncate(inst->parametro1, atoi(inst->parametro2), query_id);
             break;
         case WRITE:
-            instruccion_write(inst->parametro1, atoi(inst->parametro2), 
-                            inst->parametro3, query_id);
+            instruccion_write(inst->parametro1, atoi(inst->parametro2), inst->parametro3, query_id);
             break;
         case READ:
-            instruccion_read(inst->parametro1, atoi(inst->parametro2), 
-                           atoi(inst->parametro3), query_id);
+            instruccion_read(inst->parametro1, atoi(inst->parametro2), atoi(inst->parametro3), query_id);
             break;
         case TAG:
             instruccion_tag(inst->parametro1, inst->parametro2, query_id);
@@ -154,8 +165,7 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if(!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
-        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en CREATE: %s", 
-                  query_id, file_tag);
+        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en CREATE: %s", query_id, file_tag);
         return;
     }
 
@@ -180,8 +190,7 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if(respuesta == NULL) {
-        log_error(logger, "Query %d: No se recibió respuesta de Storage para CREATE", 
-                  query_id);
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para CREATE", query_id);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -189,11 +198,9 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
 
     if(respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: CREATE", query_id);
-        log_info(logger, "Query %d: CREATE exitoso para %s:%s", 
-                 query_id, nombre_archivo, nombre_etiqueta);
+        log_info(logger, "Query %d: CREATE exitoso para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
     } else {
-        log_error(logger, "Query %d: CREATE falló para %s:%s - Código: %d", 
-                  query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+        log_error(logger, "Query %d: CREATE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
 
     payload_destroy(respuesta->payload);
@@ -207,8 +214,7 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
-        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en TRUNCATE: %s", 
-                  query_id, file_tag);
+        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en TRUNCATE: %s", query_id, file_tag);
         return;
     }
 
@@ -233,8 +239,7 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
-        log_error(logger, "Query %d: No se recibió respuesta de Storage para TRUNCATE", 
-                  query_id);
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para TRUNCATE", query_id);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -242,11 +247,9 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
 
     if (respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: TRUNCATE", query_id);
-        log_info(logger, "## %d - File Truncado %s:%s - Tamaño: %d", 
-                 query_id, nombre_archivo, nombre_etiqueta, tamanio);
+        log_info(logger, "## %d - File Truncado %s:%s - Tamaño: %d", query_id, nombre_archivo, nombre_etiqueta, tamanio);
     } else {
-        log_error(logger, "Query %d: TRUNCATE falló para %s:%s - Código: %d", 
-                  query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+        log_error(logger, "Query %d: TRUNCATE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
 
     payload_destroy(respuesta->payload);
@@ -255,12 +258,318 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
     free(nombre_etiqueta);
 }
 
-void instruccion_write(char* tabla, int pos, char* valor, uint32_t query_id) {
+void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint32_t query_id) {
+    char* nombre_archivo;
+    char* nombre_etiqueta;
+
+    if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en WRITE: %s", query_id, file_tag);
+        return;
+    }
+
+    uint32_t tam_pagina = worker_config.tam_memoria / memoria->cant_marcos;
+    uint32_t primera_pagina = direccion_base / tam_pagina;
+    uint32_t offset_inicial = direccion_base % tam_pagina;
+    uint32_t bytes_a_escribir = strlen(contenido); 
+    uint32_t bytes_escritos = 0;
+
+    uint32_t pagina_actual = primera_pagina;
+    uint32_t offset_actual = offset_inicial;
+
+    // loop para escribir pagina por pagina
+    while (bytes_escritos < bytes_a_escribir) {
+        // intenta acceder a la pagina para verificar si esta
+        t_resultado_memoria resultado = leer_memoria(memoria, nombre_archivo, nombre_etiqueta, pagina_actual);
+
+        // si hay fallo de pagina se cargar desde Storage
+        if (resultado.fallo_pagina) {
+            log_info(logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", query_id, nombre_archivo, nombre_etiqueta, pagina_actual);
+
+            // chequear si hace falta flush 
+            if (resultado.requiere_flush) {
+                t_pagina_tabla* victima = buscar_pagina_por_marco(memoria, resultado.marco_victima);
+                if (victima != NULL) {
+                    flush_pagina_a_storage(victima->tabla->file, victima->tabla->tag, victima->pagina->numero_pagina, resultado.marco_victima, query_id);
+
+                    log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, resultado.marco_victima, victima->tabla->file, victima->tabla->tag);
+                    free(victima);
+                }
+            }
+
+            // solicita el bloque a Storage
+            void* datos_pagina = solicitar_bloque_storage(nombre_archivo, nombre_etiqueta, pagina_actual, query_id);
+
+            if (datos_pagina == NULL) {
+                log_error(logger, "Query %d: Error al obtener bloque del Storage para WRITE", query_id);
+                free(nombre_archivo);
+                free(nombre_etiqueta);
+                return;
+            }
+
+            // determinar marco para cargar
+            int marco;
+            if (resultado.marco_victima != -1) {
+                marco = resultado.marco_victima;
+            } else {
+                marco = buscar_marco_libre(memoria);
+            }
+
+            cargar_pagina(memoria, nombre_archivo, nombre_etiqueta, pagina_actual, marco, datos_pagina, tam_pagina);
+
+            log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d", query_id, nombre_archivo, nombre_etiqueta, pagina_actual, marco);
+
+            log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s", query_id, marco, pagina_actual, nombre_archivo, nombre_etiqueta);
+
+            free(datos_pagina);
+
+            // reitenta el acceso a la pagina estando cargada
+            resultado = leer_memoria(memoria, nombre_archivo, nombre_etiqueta, pagina_actual);
+        }
+
+        // si la pagina esta en memoria se escriben los datos
+        if (resultado.pagina != NULL && resultado.pagina->presente) {
+            uint32_t bytes_disponibles_en_pagina = tam_pagina - offset_actual;
+            uint32_t bytes_a_copiar;
+            if (bytes_a_escribir - bytes_escritos < bytes_disponibles_en_pagina) {
+                bytes_a_copiar = bytes_a_escribir - bytes_escritos;
+            } else {
+                bytes_a_copiar = bytes_disponibles_en_pagina;
+            }
+
+            void* direccion_fisica = memoria->memoria + (resultado.pagina->marco * tam_pagina) + offset_actual;
+
+            memcpy(direccion_fisica, contenido + bytes_escritos, bytes_a_copiar);
+
+            resultado.pagina->modificada = true;
+
+            log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %ld - Valor: %.*s", query_id,
+                     (long)((resultado.pagina->marco * tam_pagina) + offset_actual),
+                     (int)bytes_a_copiar, (char*)(contenido + bytes_escritos));
+
+            usleep(worker_config.retardo_memoria * 1000);
+
+            bytes_escritos += bytes_a_copiar;
+            pagina_actual++;
+            offset_actual = 0;  // resetear el offset para las siguientes paginas
+        } else {
+            log_error(logger, "Query %d: Error al acceder a página en memoria para WRITE", query_id);
+            free(nombre_archivo);
+            free(nombre_etiqueta);
+            return;
+        }
+    }
+
     log_info(logger, "## Query %d: - Instrucción realizada: WRITE", query_id);
+
+    free(nombre_archivo);
+    free(nombre_etiqueta);
 }
 
-void instruccion_read(char* tabla, int pos, int size, uint32_t query_id) {
+void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t query_id) {
+    char* nombre_archivo;
+    char* nombre_etiqueta;
+
+    if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en READ: %s", query_id, file_tag);
+        return;
+    }
+
+    uint32_t tam_pagina = worker_config.tam_memoria / memoria->cant_marcos;
+    uint32_t primera_pagina = direccion_base / tam_pagina;
+    uint32_t offset_inicial = direccion_base % tam_pagina;
+    uint32_t bytes_a_leer = tamanio;
+    uint32_t bytes_leidos = 0;
+    
+    // para ir acumulando los datos que lee
+    void* buffer_lectura = malloc(tamanio);
+
+    uint32_t pagina_actual = primera_pagina;
+    uint32_t offset_actual = offset_inicial;
+
+    // lee pagina por pagina
+    while (bytes_leidos < tamanio) {
+        // intenta leer la pagina de memoria
+        t_resultado_memoria resultado = leer_memoria(memoria, nombre_archivo, nombre_etiqueta, pagina_actual);
+        
+        // si hay un fallo de pagina la trae del storage
+        if (resultado.fallo_pagina) {
+            log_info(logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d", query_id, nombre_archivo, nombre_etiqueta, pagina_actual);
+            
+            // chequear si necesita flush
+            if (resultado.requiere_flush) {
+                t_pagina_tabla* victima = buscar_pagina_por_marco(memoria, resultado.marco_victima);
+                if (victima != NULL) {
+                    flush_pagina_a_storage(victima->tabla->file, victima->tabla->tag, victima->pagina->numero_pagina, resultado.marco_victima, query_id);
+                    
+                    log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, resultado.marco_victima, victima->tabla->file, victima->tabla->tag);
+                    free(victima);
+                }
+            }
+            
+            // solicita el bloque al Storage
+            void* datos_pagina = solicitar_bloque_storage(nombre_archivo, nombre_etiqueta, pagina_actual, query_id);
+
+            if (datos_pagina == NULL) {
+                log_error(logger, "Query %d: Error al obtener bloque del Storage", query_id);
+                free(buffer_lectura);
+                free(nombre_archivo);
+                free(nombre_etiqueta);
+                return;
+            }
+            
+            // para ver en que marco cargar la pagina
+            int marco;
+            if (resultado.marco_victima != -1) {
+                marco = resultado.marco_victima;
+            } else {
+                marco = buscar_marco_libre(memoria);
+            }
+            
+            // carga la pagina en memoria
+            cargar_pagina(memoria, nombre_archivo, nombre_etiqueta, pagina_actual, marco, datos_pagina, tam_pagina);
+            
+            log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d", query_id, nombre_archivo, nombre_etiqueta, pagina_actual, marco);
+            
+            log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s", query_id, marco, pagina_actual, nombre_archivo, nombre_etiqueta);
+            
+            free(datos_pagina);
+            //lee de vuelta porque ahora ya esta en memoria
+            resultado = leer_memoria(memoria, nombre_archivo, nombre_etiqueta, pagina_actual);
+        }
+        
+        // con la pagina ya en memoria lee los datos
+        if (resultado.pagina != NULL && resultado.pagina->presente) {
+            uint32_t bytes_disponibles_en_pagina = tam_pagina - offset_actual;
+            uint32_t bytes_a_copiar;
+            if (bytes_a_leer < bytes_disponibles_en_pagina) {
+                bytes_a_copiar = bytes_a_leer;
+            } else {
+                bytes_a_copiar = bytes_disponibles_en_pagina;
+            }
+            
+            // direccion fisica en la memoria
+            void* direccion_fisica = memoria->memoria + (resultado.pagina->marco * tam_pagina) + offset_actual;
+            
+            // copia al buffer de lectura
+            memcpy(buffer_lectura + bytes_leidos, direccion_fisica, bytes_a_copiar);
+            
+            log_info(logger, "Query %d: Acción: LEER - Dirección Física: %ld - Valor: %.*s", query_id, 
+                     (long)((resultado.pagina->marco * tam_pagina) + offset_actual),
+                     (int)bytes_a_copiar,
+                     (char*)(buffer_lectura + bytes_leidos));
+            
+            // aplica retardo de memoria
+            usleep(worker_config.retardo_memoria * 1000);
+            
+            bytes_leidos += bytes_a_copiar;
+            bytes_a_leer -= bytes_a_copiar;
+            pagina_actual++;
+            offset_actual = 0; // despues de la primera pagina el offset es 0
+        } else {
+            log_error(logger, "Query %d: Error al leer página en memoria", query_id);
+            free(buffer_lectura);
+            free(nombre_archivo);
+            free(nombre_etiqueta);
+            return;
+        }
+    }
+    
+    // Enviar los datos leídos al Master
+    enviar_lectura_a_master(nombre_archivo, nombre_etiqueta, buffer_lectura, tamanio, query_id);
+    
     log_info(logger, "## Query %d: - Instrucción realizada: READ", query_id);
+    
+    free(buffer_lectura);
+    free(nombre_archivo);
+    free(nombre_etiqueta);
+}
+
+void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint32_t query_id) {
+    payload_t* payload = payload_create(0);
+    payload_add(payload, &query_id, sizeof(uint32_t));
+    payload_add_string(payload, file);
+    payload_add_string(payload, tag);
+    payload_add(payload, &nro_bloque, sizeof(uint32_t));
+    
+    paquete_t* paquete = crear_paquete(LEER_BLOQUE, payload);
+    
+    if (enviar_paquete(conexion_storage, paquete) != OK) {
+        log_error(logger, "Query %d: Error al solicitar bloque a Storage", query_id);
+        payload_destroy(payload);
+        liberar_paquete(paquete);
+        return NULL;
+    }
+    
+    payload_destroy(payload);
+    liberar_paquete(paquete);
+    
+    // Recibir respuesta con el contenido del bloque
+    paquete_t* respuesta = recibir_paquete(conexion_storage);
+    if (respuesta == NULL || respuesta->cod_op != OP_EXITOSA) {
+        log_error(logger, "Query %d: Error al recibir bloque de Storage", query_id);
+        if (respuesta) {
+            payload_destroy(respuesta->payload);
+            liberar_paquete(respuesta);
+        }
+        return NULL;
+    }
+    
+    uint32_t tam_bloque;
+    payload_read(respuesta->payload, &tam_bloque, sizeof(uint32_t));
+    
+    void* datos = malloc(tam_bloque);
+    payload_read(respuesta->payload, datos, tam_bloque);
+    
+    payload_destroy(respuesta->payload);
+    liberar_paquete(respuesta);
+    
+    return datos;
+}
+
+void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marco, uint32_t query_id) {
+    uint32_t tam_pagina = memoria->tam_pagina;
+    void* datos = memoria->memoria + (marco * tam_pagina);
+    
+    payload_t* payload = payload_create(0);
+    payload_add(payload, &query_id, sizeof(uint32_t));
+    payload_add_string(payload, file);
+    payload_add_string(payload, tag);
+    payload_add(payload, &nro_bloque, sizeof(uint32_t));
+    payload_add(payload, &tam_pagina, sizeof(uint32_t));
+    payload_add(payload, datos, tam_pagina);
+    
+    paquete_t* paquete = crear_paquete(ESCRIBIR_BLOQUE, payload);
+    
+    if (enviar_paquete(conexion_storage, paquete) != OK) {
+        log_error(logger, "Query %d: Error al hacer flush a Storage", query_id);
+    }
+    
+    payload_destroy(payload);
+    liberar_paquete(paquete);
+    
+    paquete_t* respuesta = recibir_paquete(conexion_storage);
+    if (respuesta) {
+        payload_destroy(respuesta->payload);
+        liberar_paquete(respuesta);
+    }
+}
+
+void enviar_lectura_a_master(char* file, char* tag, void* contenido, uint32_t tamanio, uint32_t query_id) {
+    payload_t* payload = payload_create(0);
+    payload_add(payload, &query_id, sizeof(uint32_t));
+    payload_add_string(payload, file);
+    payload_add_string(payload, tag);
+    payload_add(payload, &tamanio, sizeof(uint32_t));
+    payload_add(payload, contenido, tamanio);
+    
+    paquete_t* paquete = crear_paquete(RESULTADO_LECTURA, payload);
+    
+    if (enviar_paquete(conexion_master, paquete) != OK) {
+        log_error(logger, "Query %d: Error al enviar lectura a Master", query_id);
+    }
+    
+    payload_destroy(payload);
+    liberar_paquete(paquete);
 }
 
 void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
@@ -270,14 +579,12 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
     char* nombre_etiqueta_destino;
 
     if (!parsear_file_tag(origen, &nombre_archivo_origen, &nombre_etiqueta_origen)) {
-        log_error(logger, "Query %d: Formato inválido de origen en TAG: %s", 
-                  query_id, origen);
+        log_error(logger, "Query %d: Formato inválido de origen en TAG: %s", query_id, origen);
         return;
     }
 
     if (!parsear_file_tag(destino, &nombre_archivo_destino, &nombre_etiqueta_destino)) {
-        log_error(logger, "Query %d: Formato inválido de destino en TAG: %s", 
-                  query_id, destino);
+        log_error(logger, "Query %d: Formato inválido de destino en TAG: %s", query_id, destino);
         free(nombre_archivo_origen);
         free(nombre_etiqueta_origen);
         return;
@@ -307,8 +614,7 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
-        log_error(logger, "Query %d: No se recibió respuesta de Storage para TAG", 
-                  query_id);
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para TAG", query_id);
         free(nombre_archivo_origen);
         free(nombre_etiqueta_origen);
         free(nombre_archivo_destino);
@@ -318,11 +624,9 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
 
     if (respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: TAG", query_id);
-        log_info(logger, "## %d - Tag creado %s:%s", 
-                 query_id, nombre_archivo_destino, nombre_etiqueta_destino);
+        log_info(logger, "## %d - Tag creado %s:%s", query_id, nombre_archivo_destino, nombre_etiqueta_destino);
     } else {
-        log_error(logger, "Query %d: TAG falló de %s:%s -> %s:%s - Código: %d", 
-                  query_id, nombre_archivo_origen, nombre_etiqueta_origen, 
+        log_error(logger, "Query %d: TAG falló de %s:%s -> %s:%s - Código: %d", query_id, nombre_archivo_origen, nombre_etiqueta_origen, 
                   nombre_archivo_destino, nombre_etiqueta_destino, respuesta->cod_op);
     }
 
@@ -339,10 +643,11 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
-        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en COMMIT: %s", 
-                  query_id, file_tag);
+        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en COMMIT: %s", query_id, file_tag);
         return;
     }
+
+    instruccion_flush(file_tag, query_id); // hace un flush antes del commit
 
     payload_t* payload = payload_create(0);
     payload_add(payload, &query_id, sizeof(uint32_t));         
@@ -364,8 +669,7 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
-        log_error(logger, "Query %d: No se recibió respuesta de Storage para COMMIT", 
-                  query_id);
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para COMMIT", query_id);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -373,11 +677,9 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
 
     if (respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: COMMIT", query_id);
-        log_info(logger, "## %d - Commit realizado %s:%s", 
-                 query_id, nombre_archivo, nombre_etiqueta);
+        log_info(logger, "## %d - Commit realizado %s:%s", query_id, nombre_archivo, nombre_etiqueta);
     } else {
-        log_error(logger, "Query %d: COMMIT falló para %s:%s - Código: %d", 
-                  query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+        log_error(logger, "Query %d: COMMIT falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
 
     payload_destroy(respuesta->payload);
@@ -386,8 +688,47 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
     free(nombre_etiqueta);
 }
 
-void instruccion_flush(char* tabla, uint32_t query_id) {
+void instruccion_flush(char* file_tag, uint32_t query_id) {
+    char* nombre_archivo;
+    char* nombre_etiqueta;
+
+    if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en FLUSH: %s", query_id, file_tag);
+        return;
+    }
+
+    t_tabla_paginas* tabla = traer_tabla(memoria, nombre_archivo, nombre_etiqueta);
+    if (tabla == NULL) {
+        log_error(logger, "Query %d: No se encontró tabla de páginas para %s:%s en FLUSH", query_id, nombre_archivo, nombre_etiqueta);
+        free(nombre_archivo);
+        free(nombre_etiqueta);
+        return;
+    }
+
+    // itera sobre todas las paginas de la tabla
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        t_pagina* pagina = list_get(tabla->paginas, i);
+        if (pagina->presente && pagina->modificada) {
+            uint32_t tam_pagina = memoria->tam_pagina;
+            void* direccion_fisica = memoria->memoria + (pagina->marco * tam_pagina);
+            void* valor_escrito = malloc(tam_pagina);
+            memcpy(valor_escrito, direccion_fisica, tam_pagina);
+
+            // TODO: chequear si tengo que hacer el log de escribir en el flush
+            //log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %ld - Valor: %.*s", query_id, (long)(pagina->marco * tam_pagina), (int)tam_pagina, (char*)valor_escrito);
+
+            flush_pagina_a_storage(nombre_archivo, nombre_etiqueta, pagina->numero_pagina, pagina->marco, query_id);
+
+            pagina->modificada = false;
+
+            free(valor_escrito);
+        }
+    }
+
     log_info(logger, "## Query %d: - Instrucción realizada: FLUSH", query_id);
+
+    free(nombre_archivo);
+    free(nombre_etiqueta);
 }
 
 void instruccion_delete(char* file_tag, uint32_t query_id) {
@@ -395,8 +736,7 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
-        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en DELETE: %s", 
-                  query_id, file_tag);
+        log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en DELETE: %s", query_id, file_tag);
         return;
     }
 
@@ -420,8 +760,7 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
-        log_error(logger, "Query %d: No se recibió respuesta de Storage para DELETE", 
-                  query_id);
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para DELETE", query_id);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -429,11 +768,9 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
 
     if (respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: DELETE", query_id);
-        log_info(logger, "## %d - File eliminado %s:%s", 
-                 query_id, nombre_archivo, nombre_etiqueta);
+        log_info(logger, "## %d - File eliminado %s:%s", query_id, nombre_archivo, nombre_etiqueta);
     } else {
-        log_error(logger, "Query %d: DELETE falló para %s:%s - Código: %d", 
-                  query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+        log_error(logger, "Query %d: DELETE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
 
     payload_destroy(respuesta->payload);
@@ -443,6 +780,7 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
 }
 
 void instruccion_end(uint32_t query_id) {
+    flush_files_modificados(uint32_t query_id); //TODO: ver si va aca el flush
     payload_t* payload = payload_create(0);
     payload_add(payload, &query_id, sizeof(uint32_t));  
 
@@ -475,4 +813,28 @@ bool parsear_file_tag(char* file_tag, char** nombre_archivo, char** nombre_etiqu
     *nombre_etiqueta = strdup(separador + 1);
     
     return true;
+}
+
+void flush_files_modificados(uint32_t query_id) {
+    // Itera sobre todas las tablas de páginas en memoria
+    for (int i = 0; i < list_size(memoria->tabla_paginas); i++) {
+        t_tabla_paginas* tabla = list_get(memoria->tabla_paginas, i);
+
+        // Verifica si hay páginas modificadas en esta tabla
+        bool tiene_modificadas = false;
+        for (int j = 0; j < list_size(tabla->paginas); j++) {
+            t_pagina* pagina = list_get(tabla->paginas, j);
+            if (pagina->presente && pagina->modificada) {
+                tiene_modificadas = true;
+                break;
+            }
+        }
+
+        if (tiene_modificadas) {
+            // Construye file_tag para llamar a instruccion_flush
+            char file_tag[256];
+            snprintf(file_tag, sizeof(file_tag), "%s:%s", tabla->file, tabla->tag);
+            instruccion_flush(file_tag, query_id);
+        }
+    }
 }
