@@ -3,10 +3,23 @@
 
 #include "main.h"
 
+typedef struct {
+    char* path_query;
+    uint32_t pc_inicial;
+    uint32_t query_id;
+    FILE* archivo_query; 
+} t_query_args;
 
 extern t_log* logger;
 extern t_worker_config worker_config;
 extern int conexion_storage;
+
+extern sem_t sem_ejecutar_query;
+extern pthread_mutex_t mutex_desalojo;
+extern sem_t sem_desalojo;
+extern bool desalojo_pendiente;
+extern uint32_t pc_desalojo;
+extern uint32_t current_query_id;
 
 void atender_master();
 void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id);

@@ -14,13 +14,13 @@ void atender_master() {
         switch(pack->cod_op) {
             case EJECUTAR_QUERY: {
                 char* path_query = payload_read_string(pack->payload);
+                uint32_t pc;
                 payload_read(pack->payload, &pc, sizeof(pc));
                 uint32_t query_id;
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 
                 char ruta_completa[512];
-                snprintf(ruta_completa, sizeof(ruta_completa), "%s/%s", 
-                        worker_config.path_scripts, path_query);
+                snprintf(ruta_completa, sizeof(ruta_completa), "%s/%s", worker_config.path_scripts, path_query);
                 
                 log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, ruta_completa);
 
@@ -30,22 +30,34 @@ void atender_master() {
                     free(path_query);
                     break;
                 }
-                
-                ejecutar_query(archivo_query, pc, query_id);
-                
-                fclose(archivo_query);
-                free(path_query);
+
+                t_query_args* args = malloc(sizeof(t_query_args));
+                args->path_query = path_query;
+                args->pc_inicial = pc;
+                args->query_id = query_id;
+                args->archivo_query = archivo_query;
+
+                pthread_t thread_query;
+                pthread_create(&thread_query, NULL, ejecutar_query_void, args);
+                pthread_detach(thread_query);
                 break;
             }
             case DESALOJAR_QUERY: {  
                 uint32_t query_id;
                 payload_read(pack->payload, &query_id, sizeof(query_id));
 
-                // flush de todos los File:Tag modificados antes de desalojar
-                flush_files_modificados(query_id);
+                pthread_mutex_lock(&mutex_desalojo);
+                desalojo_pendiente = true;
+                query_id_actual = query_id;
+                pthread_mutex_unlock(&mutex_desalojo);
+
+                pthread_mutex_lock(&mutex_desalojo);
+                uint32_t pc_a_mandar = pc_desalojo;
+                desalojo_pendiente = false; 
+                pthread_mutex_unlock(&mutex_desalojo);
 
                 payload_t* payload = payload_create(0);
-                payload_add(payload, &pc, sizeof(pc));  
+                payload_add(payload, &pc_a_mandar, sizeof(pc_a_mandar));  
                 paquete_t* pack = crear_paquete(DESALOJO_WORKER, payload);
                 enviar_paquete(conexion_master, pack);
                 payload_destroy(payload);
@@ -55,23 +67,37 @@ void atender_master() {
                 break;
             }
             default:
-                log_warning(logger, "Tipo de paquete desconocido recibido de MASTER: %d", 
-                           pack->cod_op);
+                log_warning(logger, "Tipo de paquete desconocido recibido de MASTER: %d", pack->cod_op);
                 break;
-        }
+            }
         payload_destroy(pack->payload);
         liberar_paquete(pack);
     }
+}
+
+// funcion wrapper para ejecutar_query en hilo
+void* ejecutar_query_void(void* arg) {
+    t_query_args* args = (t_query_args*)arg;
+
+    ejecutar_query(args->archivo_query, args->pc_inicial, args->query_id);
+
+    fclose(args->archivo_query); 
+    free(args->path_query);
+    free(args);
+    return NULL;
 }
 
 void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
     char linea[256];
     uint32_t pc_actual = 0;
     
+    // avanza al pc inicial
     while(pc_actual < pc_inicial && fgets(linea, sizeof(linea), archivo) != NULL) {
         pc_actual++;
     }
     
+    sem_wait(&sem_ejecutar_query); // espera hasta que el Master lo libere
+
     while(fgets(linea, sizeof(linea), archivo) != NULL) {
         linea[strcspn(linea, "\n")] = 0;
         
@@ -81,9 +107,25 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
         
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea);
         
+        // chequea si hay desalojo pendiente despues de cada instrucción
+        pthread_mutex_lock(&mutex_desalojo);
+        if (desalojo_pendiente && current_query_id == query_id) {
+            pc_desalojo = pc_actual + 1; 
+            flush_files_modificados(query_id);
+            pthread_mutex_unlock(&mutex_desalojo);
+            return; 
+        }
+        pthread_mutex_unlock(&mutex_desalojo);
+        
         pc_actual++;
         usleep(worker_config.retardo_memoria * 1000);
     }
+}
+
+// funcion wrapper para atender_master en hilo
+void* atender_master_void(void* arg) {
+    atender_master();
+    return NULL;
 }
 
 void ejecutar_instruccion(char* linea, uint32_t query_id) {
@@ -780,7 +822,7 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
 }
 
 void instruccion_end(uint32_t query_id) {
-    flush_files_modificados(uint32_t query_id); //TODO: ver si va aca el flush
+    flush_files_modificados(query_id); //TODO: ver si va aca el flush
     payload_t* payload = payload_create(0);
     payload_add(payload, &query_id, sizeof(uint32_t));  
 

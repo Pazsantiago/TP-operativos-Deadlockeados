@@ -46,6 +46,8 @@ typedef struct{
     t_pagina* pagina;
 } t_pagina_tabla; // Para el algoritmo de clock
 
+extern t_memoria_interna* memoria;
+
 //Crea la memoría recibiendo el tamaño de página y el argoritmo definidos por config
 t_memoria_interna* crear_memoria(uint32_t tam_memoria, uint32_t tam_pagina, char* algoritmo);
 //Destruye y libera todos los elementos de la estructura de memoria
@@ -74,4 +76,5 @@ t_pagina* buscar_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina);
 t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco);
 //convierte el char* del algoritmo de reemplazo por un enum del tipo t_algoritmo
 t_algoritmo string_a_enum(char* str);
+
 #endif

@@ -8,12 +8,23 @@ t_log* logger_de_comunicacion;
 int conexion_master, conexion_storage, id_worker;
 uint32_t pc;
 
+sem_t sem_ejecutar_query;
+pthread_mutex_t mutex_desalojo;
+bool desalojo_pendiente = false;
+uint32_t pc_desalojo = 0;
+uint32_t query_id_actual = 0;
+
+t_memoria_interna* memoria = NULL;
+
 int main(int argc, char* argv[]) {
     if(argc < 3) {
         fprintf(stderr, "Uso: %s <archivo_config> <id_worker>\n", argv[0]);
         exit(EXIT_FAILURE);
     }
     printf("=== INICIANDO WORKER ===\n");
+
+    pthread_mutex_init(&mutex_desalojo, NULL);
+    sem_init(&sem_ejecutar_query, 0, 0);
 
     load_worker_config("worker.config");
 
@@ -33,8 +44,12 @@ int main(int argc, char* argv[]) {
     conexion_storage = conectarse_a_modulo("STORAGE", worker_config.ip_storage, 
                                           worker_config.puerto_storage, 
                                           WORKER_CON_STORAGE, logger_de_comunicacion);
-      
-    int id_worker = atoi(argv[2]);
+
+    uint32_t tam_pagina = obtener_tam_bloque_storage(conexion_storage);
+    
+    memoria = crear_memoria(worker_config.tam_memoria, tam_pagina, worker_config.algoritmo_reemplazo);
+
+    id_worker = atoi(argv[2]);
     payload_t* payload = payload_create(sizeof(id_worker)); 
     payload_add(payload, &id_worker, sizeof(id_worker));
     paquete_t* pack = crear_paquete(MANDAR_ID, payload);
@@ -49,6 +64,36 @@ int main(int argc, char* argv[]) {
     iniciar();
 
     return 0;
+}
+
+int obtener_tam_bloque_storage(int conexion) {
+    // Enviar paquete de handshake
+    payload_t* payload = payload_create(0);
+    paquete_t* pack = crear_paquete(TAM_BLOQUE_STORAGE, payload);
+    if (enviar_paquete(conexion, pack) != OK) {
+        log_error(logger, "Error en handshake con Storage");
+        payload_destroy(payload);
+        liberar_paquete(pack);
+        exit(EXIT_FAILURE);
+    }
+    payload_destroy(payload);
+    liberar_paquete(pack);
+
+    // Recibir respuesta con tam_bloque
+    paquete_t* resp = recibir_paquete(conexion);
+    if (resp == NULL || resp->cod_op != OP_EXITOSA) {
+        log_error(logger, "Error al recibir tam_bloque de Storage");
+        if (resp) {
+            payload_destroy(resp->payload);
+            liberar_paquete(resp);
+        }
+        exit(EXIT_FAILURE);
+    }
+    uint32_t tam_bloque;
+    payload_read(resp->payload, &tam_bloque, sizeof(uint32_t));
+    payload_destroy(resp->payload);
+    liberar_paquete(resp);
+    return tam_bloque;
 }
 
 void load_worker_config(char* path) {

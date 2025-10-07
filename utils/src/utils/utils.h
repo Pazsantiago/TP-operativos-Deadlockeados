@@ -24,6 +24,8 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <sys/types.h> 
+#include <semaphore.h>
+#include <pthread.h>
 
 #define ERROR -1
 #define OK     0
@@ -41,6 +43,7 @@ typedef enum {
     NUMERO = 1,
     TEXTO,
     MANDAR_ID,
+    TAM_BLOQUE_STORAGE, //worker le pide a storage el tamaño de bloque
     EJECUTAR_QUERY, //master le manda a worker que ejecute una query
     DESALOJAR_QUERY, //master le manda a worker que desaloje una query
     OP_CREATE, //worker le manda a storage la operacion create
@@ -50,8 +53,8 @@ typedef enum {
     OP_COMMIT, //worker le manda a storage la operacion commit
     OP_FLUSH, //worker le manda a storage la operacion flush
     OP_DELETE, //worker le manda a storage la operacion delete
-    OP_ESCRIBIR_BLOQUE, //worker le manda a storage que escriba un bloque
-    OP_LEER_BLOQUE, //worker le manda a storage que lea un bloque
+    ESCRIBIR_BLOQUE, //worker le manda a storage que escriba un bloque
+    LEER_BLOQUE, //worker le manda a storage que lea un bloque
     OP_END, //worker le manda a master la operacion end
     RESULTADO_LECTURA, //worker le manda a master el resultado de una lectura
     DESALOJO_WORKER //worker le manda a master el pc luego de un desalojo de query

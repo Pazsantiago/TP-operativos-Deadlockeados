@@ -25,10 +25,19 @@ extern t_log* logger_de_comunicacion;
 extern int conexion_master, conexion_storage, id_worker;
 extern uint32_t pc;
 
+extern sem_t sem_ejecutar_query;
+extern pthread_mutex_t mutex_desalojo;
+extern sem_t sem_desalojo;
+extern bool desalojo_pendiente;
+extern uint32_t pc_desalojo;
+extern uint32_t current_query_id;
+
+extern t_memoria_interna* memoria;
 
 void load_worker_config(char* path);
 void liberar_worker();
 void iniciar();
 void atender_master();
+int obtener_tam_bloque_storage(int conexion);
 
 #endif
