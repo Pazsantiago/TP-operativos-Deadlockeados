@@ -9,11 +9,15 @@ int contador_ids = 0;
 t_list* qc_conectados;
 t_list* workers_conectados;
 t_list* lista_queries; // para tener registro completo 
+t_queue* cola_ready;
+t_queue* cola_exec;
 pthread_t hilo_conexion;
 pthread_t hilo_peticiones_qc;
 pthread_t hilo_peticiones_worker;
 pthread_mutex_t mutex_queries = PTHREAD_MUTEX_INITIALIZER;
-
+pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_workers = PTHREAD_MUTEX_INITIALIZER;
 
 int main(int argc, char* argv[]) {
     
@@ -26,10 +30,14 @@ int main(int argc, char* argv[]) {
     logger = iniciar_logger("master.log", "MASTER", 1, LOG_LEVEL_INFO);
     logger_de_comunicacion = iniciar_logger("master_debug.log", "MASTER", 1, LOG_LEVEL_DEBUG);
 
-    //inicializamos las listas de conexiones
+    //inicializamos las listas de conexiones 
     qc_conectados = list_create();
     workers_conectados = list_create();
     lista_queries = list_create();
+
+    //inicializamos colas
+    cola_ready = queue_create();
+    cola_exec = queue_create();
     
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
@@ -131,11 +139,15 @@ void* atender_qc(void* s){
 
                 pthread_mutex_unlock(&mutex_queries);
 
-                log_info(logger,"##Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado:%d - Nivel multiprocesamiento: %d",
+                log_info(logger,"\n## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado:%d - Nivel multiprocesamiento: %d",
                         nueva_query->path,
                         nueva_query->prioridad,
                         nueva_query->id,
                         list_size(workers_conectados));
+
+                pthread_mutex_lock(&mutex_ready);
+                queue_push(cola_ready, nueva_query);
+                pthread_mutex_unlock(&mutex_ready); //ver posible uso de monitores        
 
                 break;         
                /* int id;
@@ -172,7 +184,7 @@ void* atender_worker(void* s){
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
                 worker_actual = crear_referencia_a_worker(id, conexion_con_worker); 
-                log_info(logger, "\n##Se conecta el Worker %d - Cantidad total de Workers: %d",
+                log_info(logger, "\n## Se conecta el Worker %d - Cantidad total de Workers: %d",
                          worker_actual->id, 
                          list_size(workers_conectados));
                 break;
@@ -252,4 +264,56 @@ void liberar_master() {
     log_destroy(logger);
     log_destroy(logger_de_comunicacion);
     config_destroy(config);
+}
+
+void* planificador_fifo(){
+    while(1){
+        pthread_mutex_lock(&mutex_ready);
+        pthread_mutex_lock(&mutex_workers);
+
+        bool hay_queries_en_ready = !queue_is_empty(cola_ready);
+        t_worker* worker_libre = buscar_worker_libre();
+
+        // primero corrobora que hayan queries esperando y que alguno de los workers esté libre
+
+        if(hay_queries_en_ready && worker_libre != NULL){
+            t_query* q = queue_pop(cola_ready); // ya de por sí funciona con FIFO
+            pthread_mutex_unlock(&mutex_ready);
+
+            asignar_a_worker(q, worker_libre); // configuraciones correspondientes tanto en la query como en el worker (ej cambios de estados)
+
+            enviar_query_a_worker(worker_libre, q); //falta implementar esto
+        } else {
+            pthread_mutex_unlock(&mutex_ready);
+            pthread_mutex_unlock(&mutex_workers);
+        }
+
+    }
+}
+
+t_worker* buscar_worker_libre(){
+    for(int i = 0; i < list_size(workers_conectados); i++){
+        t_worker* w = list_get(workers_conectados, i);
+        if(w->estado == LIBRE) return w;
+    }
+    return NULL;
+}
+
+void asignar_a_worker(t_query* q, t_worker worker_libre){
+
+    //Configuro la query
+    q->estado = EXEC;
+    q->worker_asignado = worker_libre->id;
+
+    //Configuro el worker
+    worker_libre->estado = OCUPADO;
+    worker_libre->query_actual = q->id;
+
+    pthread_mutex_lock(&mutex_exec);
+    queue_push(cola_exec, q);
+    pthread_mutex_unlock(&mutex_exec); //acá también ver tema de monitores
+
+    log_info(logger, "\n## Se envia la Query %d al Worker %d",
+            q->id,
+            worker_libre->id);
 }
