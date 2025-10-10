@@ -19,8 +19,30 @@ typedef struct{
 
 typedef struct{
     int id;
-    int conexion_worker;    
+    int conexion_worker;  
+    estado_worker_t estado;
+    int query_actual;  
 } t_worker;
+
+typedef enum{
+    READY,
+    EXEC,
+    EXIT
+} estado_query_t;
+
+typedef struct{
+    int id;
+    char* path;
+    int prioridad;
+    estado_query_t estado;
+    int socket_qc;
+    int worker_asignado;
+} t_query;
+
+typedef enum{
+    LIBRE,
+    OCUPADO
+} estado_worker_t;
 
 void load_master_config(char* path);
 void liberar_master();

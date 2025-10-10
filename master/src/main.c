@@ -5,11 +5,14 @@ t_master_config master_config;
 t_log* logger;
 t_log* logger_de_comunicacion;
 int master_server, conexion_con_qc, conexion_con_worker;
+int contador_ids = 0;
 t_list* qc_conectados;
 t_list* workers_conectados;
+t_list* lista_queries; // para tener registro completo 
 pthread_t hilo_conexion;
 pthread_t hilo_peticiones_qc;
 pthread_t hilo_peticiones_worker;
+pthread_mutex_t mutex_queries = PTHREAD_MUTEX_INITIALIZER;
 
 
 int main(int argc, char* argv[]) {
@@ -26,6 +29,7 @@ int main(int argc, char* argv[]) {
     //inicializamos las listas de conexiones
     qc_conectados = list_create();
     workers_conectados = list_create();
+    lista_queries = list_create();
     
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
@@ -87,6 +91,8 @@ t_worker* crear_referencia_a_worker(int id, int socket){
     t_worker* nuevo_worker = malloc(sizeof(nuevo_worker)); 
     nuevo_worker->id = id;
     nuevo_worker->conexion_worker = socket;
+    nuevo_worker->estado = LIBRE;
+    nuevo_worker->query_actual = -1;
     list_add(workers_conectados, nuevo_worker);
     return nuevo_worker;
 }
@@ -107,11 +113,36 @@ void* atender_qc(void* s){
         {
             case MANDAR_ID:
             {
-                int id;
+                char* path_query = payload_read_string(pack->payload);
+                int prioridad;
+                payload_read(pack->payload, &prioridad, sizeof(int));
+
+                pthread_mutex_lock(&mutex_queries);
+
+                t_query* nueva_query = malloc(sizeof(t_query));
+                nueva_quey->id = contador_ids++;
+                nueva_query->path =strdup(path_query);
+                nueva_query->prioridad = prioridad;
+                nueva_query->estado = READY;
+                nueva_query->socket_qc = conexion_con_qc;
+                nueva_query->worker_asignado = -1;
+
+                list_add(lista_queries, nueva_query);
+
+                pthread_mutex_unlock(&mutex_queries);
+
+                log_info(logger,"##Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado:%d - Nivel multiprocesamiento: %d",
+                        nueva_query->path,
+                        nueva_query->prioridad,
+                        nueva_query->id,
+                        list_size(workers_conectados));
+
+                break;         
+               /* int id;
                 payload_read(pack->payload, &id, sizeof(id));
                 qc_actual = crear_referencia_a_qc(id, conexion_con_qc); 
                 log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id);
-                break;
+                break;*/
             }
         }
         
@@ -141,7 +172,9 @@ void* atender_worker(void* s){
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
                 worker_actual = crear_referencia_a_worker(id, conexion_con_worker); 
-                log_info(logger, "\nNuevo worker conectado: con id: %d", worker_actual->id);
+                log_info(logger, "\n##Se conecta el Worker %d - Cantidad total de Workers: %d",
+                         worker_actual->id, 
+                         list_size(workers_conectados));
                 break;
             }
         }
