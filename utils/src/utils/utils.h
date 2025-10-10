@@ -6,9 +6,14 @@
 #include <string.h> // memset()
 #include <unistd.h> // fork(), close()
 #include <stdint.h>
+#include <dirent.h>
+#include <math.h> 
 
 #include <sys/socket.h> // socket(), accept(), connect()
 #include <sys/types.h> // socket(), accept(), connect()
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/mman.h>
 #include <netdb.h> // getaddrinfo()
 
 #include <commons/config.h>
@@ -17,15 +22,14 @@
 #include <commons/collections/list.h>
 #include <commons/collections/dictionary.h>
 #include <commons/temporal.h>
+#include <commons/crypto.h>
+#include <commons/txt.h>
+#include <commons/bitarray.h>
 
 #include <readline/readline.h>
 #include <assert.h>
 #include <pthread.h> // pthread_create()
-#include <errno.h>
-#include <sys/stat.h>
-#include <sys/types.h> 
-#include <semaphore.h>
-#include <pthread.h>
+
 
 #define ERROR -1
 #define OK     0
@@ -40,7 +44,8 @@ typedef enum {
 } conexion_t; // Tipo de conexión especifico entre modulos
 
 typedef enum {
-    NUMERO = 1,
+    NADA = 0,
+    NUMERO,
     TEXTO,
     MANDAR_ID,
     TAM_BLOQUE_STORAGE, //worker le pide a storage el tamaño de bloque
@@ -57,7 +62,14 @@ typedef enum {
     LEER_BLOQUE, //worker le manda a storage que lea un bloque
     OP_END, //worker le manda a master la operacion end
     RESULTADO_LECTURA, //worker le manda a master el resultado de una lectura
-    DESALOJO_WORKER //worker le manda a master el pc luego de un desalojo de query
+    DESALOJO_WORKER,
+    DESCONEXION, // El worker le dice a storage que desaloja
+    FILE_INEXISTENTE,
+    FILE_PREEXISTENTE,
+    ESPACIO_INSUFICIENTE,
+    ESCRITURA_NO_PERMITIDA,
+    LECTURA_FUERA_DE_LIMITE,
+    ESCRITURA_FUERA_DE_LIMITE //worker le manda a master el pc luego de un desalojo de query
 } tipo_op;
 
 typedef enum {
@@ -71,6 +83,8 @@ typedef enum {
     DELETE,
     END
 } instruccion;
+
+
 
 typedef struct {
     instruccion tipo;
