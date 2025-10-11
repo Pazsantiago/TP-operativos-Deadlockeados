@@ -333,7 +333,7 @@ void enviar_query_a_worker(t_worker* worker, t_query* query){
 
     paquete_t* paquete = crear_paquete(MANDAR_QUERY, payload);
 
-    enviar_paquete(worker->socket, paquete);
+    enviar_paquete(worker->conexion_worker, paquete);
 
     payload_destroy(paquete->payload);
     liberar_paquete(paquete);
