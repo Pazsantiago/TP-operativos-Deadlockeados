@@ -813,7 +813,7 @@ void* atender_workers(void* s){
                 printf("fallo al enviar el paquete a memoria");
                 exit(EXIT_FAILURE);
             }
-            payload_destroy(pack_rta->payload_rta);
+            payload_destroy(pack_rta->payload);
             liberar_paquete(pack_rta);
         }
         payload_destroy(pack->payload);
@@ -870,27 +870,28 @@ int main(int argc, char* argv[]) {
     //Se inicia el filesystem
     fs_init();
     
+    
 
-    char* file = "arch0"; 
-    char* tag = "tag_0_0_0";
-    int tamanio = 512;
-    uint32_t query_id = 0;
-    crear_nuevo_file(file, tag);
-    truncar_archivo(query_id, file, tag, tamanio);
-    tag_de_file(query_id, file, tag, "tag_0_0_1");
-    char* data = "Nuevo contenido";
-    escribir_bloque(query_id, file, tag, 0, data); 
-    leer_bloque(query_id, file, tag, 0);
-    commit_tag(query_id, file, tag);
-    tag = "tag_0_0_2";
-    crear_nuevo_file(file, tag);
-    truncar_archivo(query_id, file, tag, tamanio);
-    escribir_bloque(query_id, file, tag, 0, data);
-    commit_tag(query_id, file, tag); 
-    // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
-    //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
-    // }
-    // eliminar_tag(query_id, file, tag);         
+    // char* file = "arch0"; 
+    // char* tag = "tag_0_0_0";
+    // int tamanio = 512;
+    // uint32_t query_id = 0;
+    // crear_nuevo_file(file, tag);
+    // truncar_archivo(query_id, file, tag, tamanio);
+    // tag_de_file(query_id, file, tag, "tag_0_0_1");
+    // char* data = "Nuevo contenido";
+    // escribir_bloque(query_id, file, tag, 0, data); 
+    // leer_bloque(query_id, file, tag, 0);
+    // commit_tag(query_id, file, tag);
+    // tag = "tag_0_0_2";
+    // crear_nuevo_file(file, tag);
+    // truncar_archivo(query_id, file, tag, tamanio);
+    // escribir_bloque(query_id, file, tag, 0, data);
+    // commit_tag(query_id, file, tag); 
+    // // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
+    // //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
+    // // }
+    // // eliminar_tag(query_id, file, tag);         
     pthread_join(hilo_conexion_workers, NULL);
     //liberar_storage()
     return 0;
