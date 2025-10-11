@@ -54,5 +54,6 @@ void* atender_worker(void* s);
 void* planificador_fifo();
 t_worker* buscar_worker_libre();
 void asignar_a_worker(t_query* q, t_worker worker_libre);
+void enviar_query_a_worker(t_worker* worker, t_query* query);
 
 #endif

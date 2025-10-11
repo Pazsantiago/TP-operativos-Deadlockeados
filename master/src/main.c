@@ -14,6 +14,7 @@ t_queue* cola_exec;
 pthread_t hilo_conexion;
 pthread_t hilo_peticiones_qc;
 pthread_t hilo_peticiones_worker;
+pthread_t hilo_planificador;
 pthread_mutex_t mutex_queries = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
@@ -41,6 +42,10 @@ int main(int argc, char* argv[]) {
     
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
+
+    // MASTER inicia hilo aparte para la planificacion 
+    pthread_create(&hilo_planificador, NULL, planificador_fifo, NULL);
+    pthread_detach(hilo_planificador);
 
     // MASTER acepta conexiones y las distribuye según el handshake
     pthread_create(&hilo_conexion, NULL, aceptar_conexiones, NULL);
@@ -282,7 +287,7 @@ void* planificador_fifo(){
 
             asignar_a_worker(q, worker_libre); // configuraciones correspondientes tanto en la query como en el worker (ej cambios de estados)
 
-            enviar_query_a_worker(worker_libre, q); //falta implementar esto
+            
         } else {
             pthread_mutex_unlock(&mutex_ready);
             pthread_mutex_unlock(&mutex_workers);
@@ -313,7 +318,28 @@ void asignar_a_worker(t_query* q, t_worker worker_libre){
     queue_push(cola_exec, q);
     pthread_mutex_unlock(&mutex_exec); //acá también ver tema de monitores
 
-    log_info(logger, "\n## Se envia la Query %d al Worker %d",
-            q->id,
-            worker_libre->id);
+    enviar_query_a_worker(worker_libre, q); 
+
+}
+
+void enviar_query_a_worker(t_worker* worker, t_query* query){
+
+    uint32_t tamaño = sizeof(int) + sizeof(int) + strlen(query->path) + 1 + sizeof(uint32_t);
+    payload_t* payload = payload_create(size);
+
+    payload_add(payload, &(query->id), sizeof(int));
+    payload_add_string(payload, query->path);
+    payload_add(payload, &(query->prioridad), sizeof(int));
+
+    paquete_t* paquete = crear_paquete(MANDAR_QUERY, payload);
+
+    enviar_paquete(worker->socket, paquete);
+
+    payload_destroy(paquete->payload);
+    liberar_paquete(paquete);
+
+    log_info(logger, "\n## Se envia la Query %d (%d) al Worker %d",
+            query->id,
+            query->prioridad;
+            worker->id);
 }
