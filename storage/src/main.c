@@ -133,28 +133,48 @@ void deduplicar_bloque_logico(uint32_t query_id, char* file, char* tag, char* lo
     log_info(logger, "##<%d> - <%s>:<%s> Bloque Lógico <%d> se reasigna de <%d> a <%d>", query_id, file, tag, obtener_numero_de_bloque(logico), obtener_numero_de_bloque(fisico), obtener_numero_de_bloque(nuevo_fisico));
 }
 
-char* obtener_path_bloque_fisico_asociado(char* bloque_logico, int* numero_bloque){
-    // Esta función te retorna el path del bloque físico el cual referencia el bloque lógico que se pasa por parametro
-    // Pero tambien si se quiere, te puede asignar el numero de bloque como int a una variable por referencia, sino se pasa NULL
-    struct stat info_fisico;
-    struct stat info_logico; 
-    stat(bloque_logico, &info_logico);
-    int fcb = info_logico.st_ino;
-    char* bl_fisico = NULL;
-    for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
-        bl_fisico = string_from_format("%s/block%04d.dat", blocks_path, i);
-        stat(bl_fisico, &info_fisico);
-        if(info_fisico.st_ino == fcb){
-            if(numero_bloque != NULL){
-                *numero_bloque = i; 
-            } 
-            break;
-        }
+//Antes lo hacia asi, hasta que me di cuenta que el BLOCKS de metadata esta ordenado para justamente esto...
+// Ademas, estaba suponiendo que no estaban los bloques logicos en orden, sino que habia que asociarlo por fcb
+// char* obtener_path_bloque_fisico_asociado(char* bloque_logico, int* numero_bloque){
+//     // Esta función te retorna el path del bloque físico el cual referencia el bloque lógico que se pasa por parametro
+//     // Pero tambien si se quiere, te puede asignar el numero de bloque como int a una variable por referencia, sino se pasa NULL
+//     struct stat info_fisico;
+//     struct stat info_logico; 
+//     stat(bloque_logico, &info_logico);
+//     int fcb = info_logico.st_ino;
+//     char* bl_fisico = NULL;
+//     for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
+//         bl_fisico = string_from_format("%s/block%04d.dat", blocks_path, i);
+//         stat(bl_fisico, &info_fisico);
+//         if(info_fisico.st_ino == fcb){
+//             if(numero_bloque != NULL){
+//                 *numero_bloque = i; 
+//             } 
+//             break;
+//         }
+//     }
+//     if(bl_fisico == NULL){
+//         *numero_bloque = -1;
+//     }
+//     return bl_fisico;
+// }
+
+
+// HAY QUE USAR ESTE
+t_list* obtener_bloques_de(char* path){ 
+    t_list* bloques_fisicos = list_create();
+    char* meta = string_from_format("%s/metadata.config", path);
+    t_config* meta_config = iniciar_config(meta);
+    char** blocks = config_get_array_value(meta_config, "BLOCKS");
+    for(int i = 0; i < string_array_size(blocks); i++){
+        int* n = malloc(sizeof(int)); 
+        *n = atoi(blocks[i]);
+        list_add(bloques_fisicos, n);
     }
-    if(bl_fisico == NULL){
-        *numero_bloque = -1;
-    }
-    return bl_fisico;
+    config_destroy(meta_config);
+    string_array_destroy(blocks);
+    free(meta);
+    return bloques_fisicos;
 }
 
 void actualizar_referencias_bloque_fisico(uint32_t query_id, char* path_bloque, int bloque_fisico){
@@ -171,70 +191,83 @@ void actualizar_referencias_bloque_fisico(uint32_t query_id, char* path_bloque, 
     msync(mappeo_bloques, map_size, MS_SYNC);
 }
 
-void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, char* bloques, t_list* lista_bloques, int cantidad){
-    int index = list_size(lista_bloques) - 1;
+void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, t_list* bloques, int cantidad){
+    char* ruta = string_from_format("%s/%s/%s", files_path, file, tag);
+    char* bloques_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
+    int index = list_size(bloques) - 1;
     for(int i = 0; i < cantidad; i++){
-        int bloque_actual = *(int*)list_get(lista_bloques, index);
-        char* hard_link = string_from_format("%s/%06d.dat", bloques, bloque_actual);
-        int bloque_fisico;
-        char* fisico_path = obtener_path_bloque_fisico_asociado(hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
+        int bloque_actual = *(int*)list_get(bloques, index);
+        char* hard_link = string_from_format("%s/%06d.dat", bloques_path, bloque_actual);
+        int bloque_fisico = *(int*)list_get(bloques, index);
+        char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
+        // char* fisico_path = obtener_path_bloque_fisico_asociado(ruta, hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
         eliminar_hardlink(query_id, file, tag, hard_link, fisico_path);
         actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
+        list_remove(bloques, index);
         index--;
         free(hard_link);
         free(fisico_path);
     }
+    free(bloques_path);
+    free(ruta);
 }
 
 
-void agregar_hard_links(uint32_t query_id, char* file, char* tag, char* bloques, int ultimo_hl, int cantidad){ 
+void agregar_hard_links(uint32_t query_id, char* file, char* tag, int ultimo_hl, t_list* bloques, int cantidad){ 
     char* bloque0 = string_from_format("%s/block0000.dat", blocks_path);
+    int* block = malloc(sizeof(int));
+    *block = 0;
+    char* bloques_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
     for(int i = 0; i < cantidad; i++){
-        ultimo_hl++; //Como es el ultimo y agrego uno nuevo lo incremento antes. 
-        char* nuevo_hl = string_from_format("%s/%06d.dat", bloques, ultimo_hl);
+        char* nuevo_hl = string_from_format("%s/%06d.dat", bloques_path, ultimo_hl);
         crear_hardlink(query_id, file, tag, nuevo_hl, bloque0);
+        list_add(bloques, block);
         free(nuevo_hl);
     }
     actualizar_referencias_bloque_fisico(query_id, bloque0, 0);
+    free(bloques_path);
     free(bloque0);
+
 }
 
 
 void actualizar_bloques_metadata(char* ruta, t_list* lista_bloques){
     char* meta = string_from_format("%s/metadata.config", ruta);
-
     t_config* meta_config = iniciar_config(meta);
     char* bloques_str = string_new();
-    list_sort(lista_bloques, esMenor);
+    // list_sort(lista_bloques, esMenor);
     string_append(&bloques_str, "[");
 
     for (int i = 0; i < list_size(lista_bloques); i++) {
-        int bloque;
-        char* ruta_logico = string_from_format("%s/logical_blocks/%06d.dat", ruta, *(int*)list_get(lista_bloques, i));
-        char* b = obtener_path_bloque_fisico_asociado(ruta_logico, &bloque);
-        char* bloque_str = string_itoa(bloque);
+        // int bloque;
+        // char* ruta_logico = string_from_format("%s/logical_blocks/%06d.dat", ruta, *(int*)list_get(lista_bloques, i));
+        // char* b = obtener_path_bloque_fisico_asociado(ruta_logico, &bloque);
+        // char* bloque_str = string_itoa(bloque);
+        char* bloque_str = string_itoa(*(int*)list_get(lista_bloques, i)); 
         string_append(&bloques_str, bloque_str);
         if (i < list_size(lista_bloques) - 1) { //Me agrega la coma mientras no este en la ultima posición
             string_append(&bloques_str, ",");
         }
-        free(ruta_logico);
-        free(b);
+        // free(ruta_logico);
+        // free(b);
         free(bloque_str);
     }
     string_append(&bloques_str, "]");
     config_set_value(meta_config, "BLOCKS", bloques_str);
     config_save(meta_config);
     config_destroy(meta_config); 
+    free(meta);
     free(bloques_str);
 }
+
 int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño){
     char* archivo = string_from_format("%s/%s/%s", files_path, name, tag);
     char* bloques_logicos = string_from_format("%s/logical_blocks", archivo);
-    t_list* lista_bloques = obtener_bloques_logicos_de(bloques_logicos);
+    t_list* lista_bloques = obtener_bloques_de(archivo);
+
     if(!ya_existe_el_dir(archivo)){
         free(archivo);
         free(bloques_logicos);
-        list_destroy(lista_bloques); 
         return FILE_INEXISTENTE;
     }
     char* meta = string_from_format("%s/metadata.config", archivo);
@@ -247,30 +280,27 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
         config_destroy(meta_config);
         return ESCRITURA_NO_PERMITIDA;
     } 
-    int tamaño_actual = config_get_int_value(meta_config, "TAMAÑO");
-    int diferencia = abs(tamaño_actual - nuevo_tamaño) / block_size; //Porque en la resta puede ser negativo si busco achicar   
+    int tamaño_actual = config_get_int_value(meta_config, "TAMAÑO") / block_size;
+    int diferencia = abs(tamaño_actual - (nuevo_tamaño / block_size)); //Porque en la resta puede ser negativo si busco achicar   
     if(nuevo_tamaño < tamaño_actual){ // Achicar archivo
         if(tamaño_actual == 0){return ERROR;}    
-        deasignar_ultimos_hard_links(query_id, name, tag, bloques_logicos, lista_bloques, diferencia);
+        deasignar_ultimos_hard_links(query_id, name, tag, lista_bloques, diferencia);
     }else{ // Agrandar archivo
-        int ultimo_hl = -1;
-        if(tamaño_actual != 0){ 
-            ultimo_hl = *(int*)(list_get_maximum(lista_bloques, esMayor));
+        int ultimo_hl = 0;
+        if(tamaño_actual != 0 || list_size(lista_bloques) == 0){ 
+            // ultimo_hl = *(int*)(list_get_maximum(lista_bloques, esMayor));
+            ultimo_hl = list_size(lista_bloques);
         }
-        agregar_hard_links(query_id, name, tag, bloques_logicos, ultimo_hl, diferencia);
+        agregar_hard_links(query_id, name, tag, ultimo_hl, lista_bloques, diferencia);
     }
-
-    list_clean(lista_bloques);
-    lista_bloques = obtener_bloques_logicos_de(bloques_logicos);
-    log_info(logger, "bloque: %d", *(int*)list_get(lista_bloques, 0));
     config_set_value(meta_config, "TAMAÑO", string_itoa(nuevo_tamaño));
     config_save(meta_config);
     config_destroy(meta_config); 
     actualizar_bloques_metadata(archivo, lista_bloques);
     free(archivo);
     free(meta);
-    free(bloques_logicos);
     list_destroy_and_destroy_elements(lista_bloques, free);
+    free(bloques_logicos);
     return OP_EXITOSA;
 }
 
@@ -280,7 +310,12 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* tag_desti
         free(destino);
         return FILE_PREEXISTENTE;
     }
+    char* path_destino = string_from_format("%s/%s/%s", files_path, file, tag_destino);
     char* origen = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag_origen);
+    char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag_origen);
+    t_config* meta_config = iniciar_config(meta);
+    int tamanio = config_get_int_value(meta_config, "TAMAÑO");
+    config_destroy(meta_config);
     if(!ya_existe_el_dir(origen)){
         free(origen);
         free(destino);
@@ -288,29 +323,33 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* tag_desti
     }
     t_list* bloques = obtener_bloques_logicos_de(origen);
     mkdir(destino, 0777);
-    destino = string_from_format("%s/logical_blocks", destino);
-    mkdir(destino, 0777);
-    char* meta = string_from_format("%s/metadata.config", destino);
+    meta = string_from_format("%s/metadata.config", destino);
     FILE* config = fopen(meta, "w");
     fclose(config);
-    t_config* meta_config = iniciar_config(meta);
+    destino = string_from_format("%s/logical_blocks", destino);
+    mkdir(destino, 0777);
+    meta_config = iniciar_config(meta);
     
     for(int i = 0; i < list_size(bloques); i++){
         int bloque_actual = *(int*)list_get(bloques, i);
-        char* logico_origen = string_from_format("%s/%06d.dat", origen, bloque_actual);
+        // char* logico_origen = string_from_format("%s/%06d.dat", origen, bloque_actual);
         char* logico_destino = string_from_format("%s/%06d.dat", destino, bloque_actual);
-        int bloque_fisico;
-        char* bl_fisico = obtener_path_bloque_fisico_asociado(logico_origen, &bloque_fisico);
+        int bloque_fisico = *(int*)list_get(bloques, i);
+        char* bl_fisico = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
+        // char* bl_fisico = obtener_path_bloque_fisico_asociado(logico_origen, &bloque_fisico);
         crear_hardlink(query_id, file, tag_destino, logico_destino, bl_fisico); 
         actualizar_referencias_bloque_fisico(query_id, bl_fisico, bloque_fisico);
     }
+    
+    config_set_value(meta_config, "TAMAÑO", string_itoa(tamanio));
     config_set_value(meta_config, "ESTADO", "WORK_IN_PROGRESS");
     config_save(meta_config);
     config_destroy(meta_config);
-    list_destroy_and_destroy_elements(bloques, free);
+    actualizar_bloques_metadata(path_destino, bloques);
     free(origen);
     free(destino);
     free(meta);
+    list_destroy_and_destroy_elements(bloques, free);
     return OP_EXITOSA;
 }
 
@@ -324,7 +363,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     char* origen = string_from_format("%s/%s/%s", files_path, file, tag);
     char* meta = string_from_format("%s/metadata.config", destino);
     destino = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
-    t_list* bloques = obtener_bloques_logicos_de(destino);
+    t_list* bloques = obtener_bloques_de(origen);
 
     t_config* meta_config = iniciar_config(meta);
     char* estado = config_get_string_value(meta_config, "ESTADO");
@@ -338,9 +377,10 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     t_config* hash_config = iniciar_config(hashes);
     for(int i = 0; i < list_size(bloques); i++){
         void* buffer = malloc(block_size);
-        int bloque;
+        int bloque = *(int*)list_get(bloques, i);
         char* logico = string_from_format("%s/%06d.dat", destino, *(int*)list_get(bloques, i));
-        char* fisico = obtener_path_bloque_fisico_asociado(logico, &bloque);
+        char* fisico = string_from_format("%s/block%04d.dat", blocks_path, bloque);
+        // char* fisico = obtener_path_bloque_fisico_asociado(logico, &bloque);
         FILE* bloque_fisico = fopen(fisico, "r");
         fread(buffer, block_size, 1, bloque_fisico);
         fclose(bloque_fisico);
@@ -348,15 +388,17 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         if(config_has_property(hash_config, hash)){
             char* bloque_hash = config_get_string_value(hash_config, hash); 
             char* num_bloq = string_substring(bloque_hash, 6, 4);
-            int n = atoi(num_bloq);
+            int* n = malloc(sizeof(int));
+            *n = atoi(num_bloq);
             if(strcmp(num_bloq, string_itoa(bloque)) != 0){
-                char* nuevo_fisico = string_from_format("%s/block%04d.dat", blocks_path, n);
+                char* nuevo_fisico = string_from_format("%s/block%04d.dat", blocks_path, *n);
                 deduplicar_bloque_logico(query_id, file, tag, logico, fisico, nuevo_fisico);
             }
-            list_replace(bloques, i, &n);
+            
+            list_replace(bloques, i, n);
             actualizar_referencias_bloque_fisico(query_id, fisico, bloque);
         }else{
-            char* f = string_from_format("block%04d.dat", bloque);
+            char* f = string_from_format("block%04d", bloque);
             config_set_value(hash_config, hash, f);
             config_save(hash_config);
             f = string_from_format("%s/%s", blocks_path, f);
@@ -375,6 +417,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     free(origen);
     config_destroy(meta_config);
     config_destroy(hash_config); 
+    list_destroy_and_destroy_elements(bloques, free);
     return OP_EXITOSA;
  
 }
@@ -396,29 +439,43 @@ char* devolver_path_bloque_fisico_libre(){
 }
 
 int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, void* data){
-    char* ruta = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
+    char* ruta = string_from_format("%s/%s/%s", files_path, file, tag);
     char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
     t_config* meta_config = iniciar_config(meta);
-    char* path_fisico = obtener_path_bloque_fisico_asociado(ruta, 0);
+
+
     if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
         free(ruta);
         free(meta);
         return ESCRITURA_NO_PERMITIDA;
-    }else if(path_fisico == NULL){
+    }
+
+    t_list* bloques = obtener_bloques_de(ruta);
+
+    char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, *(int*)list_get(bloques, bloque_logico));
+
+    if(path_fisico == NULL){
         free(ruta);
         free(meta);
+        free(path_fisico);
         return ESCRITURA_FUERA_DE_LIMITE;
     }
+
+    config_destroy(meta_config);
+    free(meta);
+    ruta = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
     if(cantidad_de_referencias(path_fisico) > 2){
         char* nuevo_path = devolver_path_bloque_fisico_libre();
-        if(path_fisico == NULL){
+        if(nuevo_path == NULL){
             free(ruta);
-            free(meta);
             free(path_fisico);
             free(nuevo_path);
             return ESPACIO_INSUFICIENTE;
         }
         deduplicar_bloque_logico(query_id, file, tag, ruta, path_fisico, nuevo_path);
+        int* n = malloc(sizeof(int));
+        *n = obtener_numero_de_bloque(nuevo_path);
+        list_replace(bloques, bloque_logico, n);
         path_fisico = strdup(nuevo_path);
         free(nuevo_path);
     }
@@ -432,25 +489,22 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
     fclose(f);
 
 
-    char* bloques_logicos = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
-    ruta = string_from_format("%s/%s/%s/", files_path, file, tag);
-    t_list* lista_bloques = obtener_bloques_logicos_de(bloques_logicos);
-    actualizar_bloques_metadata(ruta, lista_bloques);
-    actualizar_referencias_bloque_fisico(query_id, path_fisico, obtener_numero_de_bloque(path_fisico));
-    list_destroy_and_destroy_elements(lista_bloques, free);
-    config_destroy(meta_config);
-    free(bloques_logicos);
-    free(ruta);
-    free(meta);
+    char* ruta_meta = string_from_format("%s/%s/%s", files_path, file, tag);
+    actualizar_bloques_metadata(ruta_meta, bloques);
+    actualizar_referencias_bloque_fisico(query_id, path_fisico, obtener_numero_de_bloque(path_fisico));    
+    free(ruta_meta);
     free(path_fisico);
+    list_destroy_and_destroy_elements(bloques, free);
     return OP_EXITOSA; 
 }
 
 
 int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico){
-    char* ruta = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
-    int bloq;
-    char* fisico = obtener_path_bloque_fisico_asociado(ruta, &bloq); 
+    char* ruta = string_from_format("%s/%s/%s", files_path, file, tag);  
+    // char* fisico = obtener_path_bloque_fisico_asociado(ruta, &bloq); 
+    t_list* bloques = obtener_bloques_de(ruta);
+    ruta = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
+    char* fisico = string_from_format("%s/block%04d.dat", blocks_path, *(int*)list_get(bloques, bloque_logico));
     if(fisico == NULL){
             free(ruta);
             free(fisico);
@@ -462,10 +516,11 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico){
     usleep(storage_config.retardo_acceso_bloque * 1000);
     fread(buffer, block_size, 1, f); //Block size = tamaño de elemento DEL BUFFER en bytes, 1 = cantidad de elementos DEL BUFFER
     fclose(f);
-    log_info(logger, "Contenido del bloque FISICO %d: %s\n", bloq, (char*)buffer);
+    log_info(logger, "Contenido del bloque FISICO %d: %s\n", *(int*)list_get(bloques, bloque_logico), (char*)buffer);
     free(ruta);
     free(fisico);
     free(buffer);
+    list_destroy_and_destroy_elements(bloques, free);
     return OP_EXITOSA;
 }
 
@@ -475,14 +530,16 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
         free(tag_path);
         return FILE_INEXISTENTE;
     }
-    char* bloques = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
-    t_list* lista_bloques = obtener_bloques_logicos_de(bloques);
+    char* bloques = string_from_format("%s/%s/%s", files_path, file, tag);
+    t_list* lista_bloques = obtener_bloques_de(bloques);
+    bloques = string_from_format("%s/logical_blocks", bloques);
     char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
     for(int i = 0; i < list_size(lista_bloques); i++){
         int bloque_actual = *(int*)list_get(lista_bloques, i);
         char* hard_link = string_from_format("%s/%06d.dat", bloques, bloque_actual);
-        int bloque_fisico;
-        char* fisico_path = obtener_path_bloque_fisico_asociado(hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
+        int bloque_fisico = *(int*)list_get(lista_bloques, i);
+        char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
+        // char* fisico_path = obtener_path_bloque_fisico_asociado(hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
         remove(hard_link); 
         actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
         free(hard_link);
@@ -495,6 +552,7 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
     free(tag_path);
     free(bloques);
     free(meta);
+    list_destroy_and_destroy_elements(lista_bloques, free);
     return OP_EXITOSA;
 }
 
@@ -602,7 +660,7 @@ t_worker* crear_referencia_a_worker(int id, int socket){
 }
 
 void mandar_resultado_a_worker(int op, int id, int conexion){
-    payload_t* payload = payload_create(sizeof(id)); 
+    payload_t* payload = payload_create(0); 
     payload_add(payload, &id, sizeof(id));
     paquete_t* pack = crear_paquete(op, payload);
 
@@ -646,7 +704,7 @@ void* atender_workers(void* s){
             char* tag;     
 
             case TAM_BLOQUE_STORAGE:
-                payload_t* payload = payload_create(sizeof(worker_actual->id)); 
+                payload_t* payload = payload_create(0); 
                 payload_add(payload, &worker_actual->id, sizeof(worker_actual->id));
                 paquete_t* pack = crear_paquete(op, payload);
                 payload_add(payload, &block_size, sizeof(block_size));
@@ -657,11 +715,6 @@ void* atender_workers(void* s){
 
                 payload_destroy(payload);
                 liberar_paquete(pack);
-                break;
-
-            case OP_FLUSH:
-
-                //mandar_resultado_a_worker(op, worker_actual->id, worker_actual->conexion_worker);
                 break;
 
             case MANDAR_ID: 
@@ -829,12 +882,12 @@ int main(int argc, char* argv[]) {
     uint32_t query_id = 0;
     crear_nuevo_file(file, tag);
     truncar_archivo(query_id, file, tag, tamanio);
-    // tag_de_file(query_id, file, tag, "tag_0_0_1");
+    tag_de_file(query_id, file, tag, "tag_0_0_1");
     char* data = "Nuevo contenido";
     
     escribir_bloque(query_id, file, tag, 0, data);
     leer_bloque(query_id, file, tag, 0);
-    // commit_tag(query_id, file, tag);
+    commit_tag(query_id, file, tag); // No anda
     // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
     //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
     // }
