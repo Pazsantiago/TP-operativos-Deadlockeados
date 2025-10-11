@@ -6,12 +6,36 @@ t_log* logger;
 t_log* logger_de_comunicacion;
 int conexion_master;
 
-char* enum_a_string(int op){
-    if (op == OP_EXITOSA){
-        return "EXITO";
+char* enum_a_string(int op) {
+    switch (op) {
+        case OP_EXITOSA:
+            return "EXITO";
+
+        case FILE_INEXISTENTE:
+            return "FILE_INEXISTENTE";
+
+        case FILE_PREEXISTENTE:
+            return "FILE_PREEXISTENTE";
+
+        case ESPACIO_INSUFICIENTE:
+            return "ESPACIO_INSUFICIENTE";
+
+        case ESCRITURA_NO_PERMITIDA:
+            return "ESCRITURA_NO_PERMITIDA";
+
+        case LECTURA_FUERA_DE_LIMITE:
+            return "LECTURA_FUERA_DE_LIMITE";
+
+        case ESCRITURA_FUERA_DE_LIMITE:
+            return "ESCRITURA_FUERA_DE_LIMITE";
+
+        default:
+            return "ERROR_DESCONOCIDO";
     }
-    return NULL;
 }
+            
+
+
 
 int main(int argc, char* argv[]) {
     char* config = argv[1];
@@ -53,8 +77,7 @@ int main(int argc, char* argv[]) {
         perror("Error al recibir paquete de CPU");
         exit(EXIT_FAILURE);
     }
-    // TODO
-    // Quizas un while(ejecutando).
+    
     bool ejecutando = true;
     while(ejecutando){
         switch (pack->cod_op)
@@ -85,18 +108,6 @@ int main(int argc, char* argv[]) {
                 ejecutando = false;
                 break;
 
-            // case FILE_INEXISTENTE:
-            //     break;
-            // case FILE_PREEXISTENTE:
-            //     break;
-            // case ESPACIO_INSUFICIENTE:
-            //     break;
-            // case ESCRITURA_NO_PERMITIDA:
-            //     break;
-            // case LECTURA_FUERA_DE_LIMITE:
-            //     break;
-            // case ESCRITURA_FUERA_DE_LIMITE:
-            //     break;
             
             default:
                 log_error(logger, "Operacion de memoria desconocida");
