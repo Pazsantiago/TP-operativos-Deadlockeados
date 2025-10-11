@@ -499,7 +499,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
 }
 
 
-int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico){
+int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, void* buffer){
     char* ruta = string_from_format("%s/%s/%s", files_path, file, tag);  
     // char* fisico = obtener_path_bloque_fisico_asociado(ruta, &bloq); 
     t_list* bloques = obtener_bloques_de(ruta);
@@ -512,11 +512,11 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico){
         }
     FILE* f = fopen(fisico, "rb");
     
-    void* buffer = malloc(block_size); // tamaño de bloque fijo
-    usleep(storage_config.retardo_acceso_bloque * 1000);
+    usleep(storage_config.retardo_acceso_bloque * 1000); 
     fread(buffer, block_size, 1, f); //Block size = tamaño de elemento DEL BUFFER en bytes, 1 = cantidad de elementos DEL BUFFER
     fclose(f);
-    log_info(logger, "Contenido del bloque FISICO %d: %s\n", *(int*)list_get(bloques, bloque_logico), (char*)buffer);
+    // Buffer de tamaño fijo
+    // log_info(logger, "Contenido del bloque FISICO %d: %s\n", *(int*)list_get(bloques, bloque_logico), (char*)buffer);
     free(ruta);
     free(fisico);
     free(buffer);
@@ -696,33 +696,23 @@ void* atender_workers(void* s){
             exit(EXIT_FAILURE);
         }
         
+        payload_t* payload_rta = payload_create(0);
+
         
         switch (pack->cod_op)
         {
             uint32_t query_id; 
             char* file; 
             char* tag;     
-
             case TAM_BLOQUE_STORAGE:
-                payload_t* payload = payload_create(0); 
-                payload_add(payload, &worker_actual->id, sizeof(worker_actual->id));
-                paquete_t* pack = crear_paquete(op, payload);
-                payload_add(payload, &block_size, sizeof(block_size));
-                if(enviar_paquete(worker_actual->conexion_worker, pack) != OK){
-                    printf("fallo al enviar el paquete a memoria");
-                    exit(EXIT_FAILURE);
-                }
-
-                payload_destroy(payload);
-                liberar_paquete(pack);
+                op = OP_EXITOSA;
+                payload_add(payload_rta, &block_size, sizeof(block_size));
                 break;
-
             case MANDAR_ID: 
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
                 worker_actual = crear_referencia_a_worker(id, conexion_con_worker); 
                 log_info(logger, "##Se conecta el Worker <%d> - Cantidad de Workers: %d", worker_actual->id, list_size(workers_conectados));
-                
                 break;
             case OP_CREATE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
@@ -733,7 +723,6 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "File Creado: ##<%d> - File Creado <%s>:<%s>", query_id, file, tag);
                 }
-                mandar_resultado_a_worker(op, worker_actual->id, worker_actual->conexion_worker);
                 break;
             case OP_TRUNCATE:
                 int tamanio;
@@ -746,7 +735,6 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "##<%d> - File Truncado <%s>:<%s> - Tamaño: <%d>", query_id, file, tag, tamanio);
                 }
-                mandar_resultado_a_worker(op, worker_actual->id, worker_actual->conexion_worker);
                 break;
             case OP_TAG:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
@@ -758,7 +746,6 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "##<%d> - Tag creado <%s>:<%s>", query_id, file, tag_destino);
                 }
-                mandar_resultado_a_worker(op, worker_actual->id, worker_actual->conexion_worker);
                 break;
             case OP_COMMIT:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
@@ -769,7 +756,6 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "##<%d> - Commit de File:Tag <%s>:<%s>", query_id, file, tag);
                 }
-                mandar_resultado_a_worker(op, worker_actual->id, worker_actual->conexion_worker);
                 break; 
             case ESCRIBIR_BLOQUE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
@@ -784,19 +770,19 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "<%d> - Bloque Lógico Escrito <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag_destino, bloque);
                 }
-                mandar_resultado_a_worker(op, worker_actual->id, worker_actual->conexion_worker);
                 break;
             case LEER_BLOQUE:
+                void* buffer = malloc(sizeof(block_size));
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
                 payload_read(pack->payload, &bloque, sizeof(bloque));
-                usleep(storage_config.retardo_operacion * 1000);
-                op = leer_bloque(query_id, file, tag, bloque);
+                usleep(storage_config.retardo_operacion * 1000); 
+                op = leer_bloque(query_id, file, tag, bloque, buffer);
                 if(op == OP_EXITOSA){
                     log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag_destino, bloque);
                 }
-                mandar_resultado_a_worker(op, worker_actual->id, worker_actual->conexion_worker);
+                payload_add(payload_rta, buffer, sizeof(block_size));
                 break; 
             case OP_DELETE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
@@ -807,7 +793,6 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "##<%d> - Tag Eliminado <%s>:<%s>", query_id, file, tag);
                 }
-                mandar_resultado_a_worker(op, worker_actual->id, worker_actual->conexion_worker);
                 break;
             case DESCONEXION:
                 log_info(logger, "Se desconecta el Worker <%d> - Cantidad de Workers: <%d>", worker_actual->id, list_size(workers_conectados) - 1);
@@ -820,6 +805,16 @@ void* atender_workers(void* s){
             default:
                 log_warning(logger, "Hubo un error con el paquete o la operación elegida");
                 break;
+        }
+        
+        if(pack->cod_op != MANDAR_ID){
+            paquete_t* pack_rta = crear_paquete(OP_EXITOSA, payload_rta);
+            if(enviar_paquete(worker_actual->conexion_worker, pack) != OK){
+                printf("fallo al enviar el paquete a memoria");
+                exit(EXIT_FAILURE);
+            }
+            payload_destroy(pack_rta->payload_rta);
+            liberar_paquete(pack_rta);
         }
         payload_destroy(pack->payload);
         liberar_paquete(pack);
@@ -884,10 +879,14 @@ int main(int argc, char* argv[]) {
     truncar_archivo(query_id, file, tag, tamanio);
     tag_de_file(query_id, file, tag, "tag_0_0_1");
     char* data = "Nuevo contenido";
-    
-    escribir_bloque(query_id, file, tag, 0, data);
+    escribir_bloque(query_id, file, tag, 0, data); 
     leer_bloque(query_id, file, tag, 0);
-    commit_tag(query_id, file, tag); // No anda
+    commit_tag(query_id, file, tag);
+    tag = "tag_0_0_2";
+    crear_nuevo_file(file, tag);
+    truncar_archivo(query_id, file, tag, tamanio);
+    escribir_bloque(query_id, file, tag, 0, data);
+    commit_tag(query_id, file, tag); 
     // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
     //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
     // }
