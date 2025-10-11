@@ -6,12 +6,21 @@ t_log* logger;
 t_log* logger_de_comunicacion;
 int conexion_master;
 
+char* enum_a_string(int op){
+    if (op == OP_EXITOSA){
+        return "EXITO";
+    }
+    return NULL;
+}
+
 int main(int argc, char* argv[]) {
-    
+    char* config = argv[1];
+    char* query_path = argv[2];
+    uint32_t prioridad = (uint32_t)atoi(argv[3]);
     printf("=== INICIANDO QUERY CONTROL ===\n");
 
     //iniciamos la config
-    load_qc_config("qc.config");
+    load_qc_config(config);
 
     //iniciamos los loggers
     logger = iniciar_logger("qc.log", "QC", 1, LOG_LEVEL_INFO);
@@ -20,39 +29,82 @@ int main(int argc, char* argv[]) {
     //Query control intenta conectarse con Master
     conexion_master = conectarse_a_modulo("MASTER", qc_config.ip_master, qc_config.puerto_master, QC_CON_MASTER, logger_de_comunicacion);
 
+    int size = strlen(config) + sizeof(uint32_t) + strlen(query_path) + sizeof(uint32_t) + sizeof(prioridad);
+    payload_t* payload = payload_create(size);
+    paquete_t* pack = crear_paquete(MANDAR_QUERY, payload);
+    payload_add_string(payload, query_path);
+    payload_add(payload, &prioridad, sizeof(prioridad));
+    
+    if(enviar_paquete(conexion_master, pack) != OK){
+        printf("fallo al enviar el paquete a memoria");
+        exit(EXIT_FAILURE);
+    }
+    
+
+    payload_destroy(pack->payload);
+    liberar_paquete(pack);
+    // log_info
     //ejemplo de recepcion de datos con deserializacion:
 
-        // paquete_t* pack = recibir_paquete(conexion_master);
+    pack = recibir_paquete(conexion_master);
 
-        // if (pack == NULL)
-        // {
-        //     perror("Error al recibir paquete de CPU");
-        //     exit(EXIT_FAILURE);
-        // }
+    if (pack == NULL)
+    {
+        perror("Error al recibir paquete de CPU");
+        exit(EXIT_FAILURE);
+    }
+    // TODO
+    // Quizas un while(ejecutando).
+    bool ejecutando = true;
+    while(ejecutando){
+        switch (pack->cod_op)
+        {   
+            case OP_EXITOSA:
+            {
+                uint32_t numero;
+                payload_read(pack->payload, &numero, sizeof(numero));
+                log_info(logger,"El numero recibido por memoria es %d", numero);
+                break;
+            }
 
-        // switch (pack->cod_op)
-        // {
-        // case NUMERO:
-        // {
-        //     uint32_t numero;
-        //     payload_read(pack->payload, &numero, sizeof(numero));
-        //     log_info(logger,"El numero recibido por memoria es %d", numero);
-        //     break;
-        // }
-        // case TEXTO:
-        // {
-        //     char* texto = payload_read_string(pack->payload);
-        //     log_info(logger,"Texto recibido de memoria: %s", texto);
-        //     break;
-        // }
-        
-        // default:
-        //     log_error(logger, "Operacion de memoria desconocida");
-        //     break;
-        // }
+            case LECTURA_ARCHIVO:
+                void* buffer;
+                int tam_bloque;
+                payload_read(pack->payload, &tam_bloque, sizeof(tam_bloque));
+                payload_read(pack->payload, &buffer, tam_bloque);
+                char* file = payload_read_string(pack->payload);
+                char* tag = payload_read_string(pack->payload);
+                log_info(logger, "## ## Lectura realizada: File <%s:%s>, contenido: <%s>", file, tag, (char*)buffer);
+                break;
 
-        // payload_destroy(pack->payload);
-        // liberar_paquete(pack);
+            case FINALIZACION_QUERY:
+                int op;
+                payload_read(pack->payload, &op, sizeof(int));
+                char* motivo = enum_a_string(op);
+                log_info(logger, "## Query Finalizada - <%s>", motivo);
+                ejecutando = false;
+                break;
+
+            // case FILE_INEXISTENTE:
+            //     break;
+            // case FILE_PREEXISTENTE:
+            //     break;
+            // case ESPACIO_INSUFICIENTE:
+            //     break;
+            // case ESCRITURA_NO_PERMITIDA:
+            //     break;
+            // case LECTURA_FUERA_DE_LIMITE:
+            //     break;
+            // case ESCRITURA_FUERA_DE_LIMITE:
+            //     break;
+            
+            default:
+                log_error(logger, "Operacion de memoria desconocida");
+                break;
+        }
+        payload_destroy(pack->payload);
+        liberar_paquete(pack);
+    }
 
 
     liberar_qc();

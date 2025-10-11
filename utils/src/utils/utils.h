@@ -77,7 +77,9 @@ typedef enum {
     ESCRITURA_NO_PERMITIDA,
     LECTURA_FUERA_DE_LIMITE,
     ESCRITURA_FUERA_DE_LIMITE, //worker le manda a master el pc luego de un desalojo de query
-    MANDAR_QUERY
+    MANDAR_QUERY,
+    LECTURA_ARCHIVO,
+    FINALIZACION_QUERY
 } tipo_op;
 
 typedef enum {
