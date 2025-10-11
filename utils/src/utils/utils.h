@@ -16,6 +16,7 @@
 #include <sys/mman.h>
 #include <netdb.h> // getaddrinfo()
 
+#include <semaphore.h>
 #include <commons/config.h>
 #include <commons/log.h>
 #include <commons/string.h>
@@ -25,11 +26,17 @@
 #include <commons/crypto.h>
 #include <commons/txt.h>
 #include <commons/bitarray.h>
+#include <commons/collections/queue.h>
 
 #include <readline/readline.h>
 #include <assert.h>
 #include <pthread.h> // pthread_create()
-
+#include <readline/readline.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/types.h> 
+#include <semaphore.h>
+#include <pthread.h>
 
 #define ERROR -1
 #define OK     0
@@ -69,7 +76,8 @@ typedef enum {
     ESPACIO_INSUFICIENTE,
     ESCRITURA_NO_PERMITIDA,
     LECTURA_FUERA_DE_LIMITE,
-    ESCRITURA_FUERA_DE_LIMITE //worker le manda a master el pc luego de un desalojo de query
+    ESCRITURA_FUERA_DE_LIMITE, //worker le manda a master el pc luego de un desalojo de query
+    MANDAR_QUERY
 } tipo_op;
 
 typedef enum {

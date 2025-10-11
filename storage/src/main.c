@@ -872,17 +872,17 @@ int main(int argc, char* argv[]) {
     
     
 
-    // char* file = "arch0"; 
-    // char* tag = "tag_0_0_0";
-    // int tamanio = 512;
-    // uint32_t query_id = 0;
-    // crear_nuevo_file(file, tag);
-    // truncar_archivo(query_id, file, tag, tamanio);
-    // tag_de_file(query_id, file, tag, "tag_0_0_1");
-    // char* data = "Nuevo contenido";
-    // escribir_bloque(query_id, file, tag, 0, data); 
-    // leer_bloque(query_id, file, tag, 0);
-    // commit_tag(query_id, file, tag);
+    char* file = "arch0"; 
+    char* tag = "tag_0_0_0";
+    int tamanio = 512;
+    uint32_t query_id = 0;
+    crear_nuevo_file(file, tag);
+    truncar_archivo(query_id, file, tag, tamanio);
+    tag_de_file(query_id, file, tag, "tag_0_0_1");
+    char* data = "Nuevo contenido";
+    escribir_bloque(query_id, file, tag, 0, data); 
+    leer_bloque(query_id, file, tag, 0);
+    commit_tag(query_id, file, tag);
     // tag = "tag_0_0_2";
     // crear_nuevo_file(file, tag);
     // truncar_archivo(query_id, file, tag, tamanio);
