@@ -10,7 +10,7 @@ t_list* workers_conectados;
 pthread_t hilo_conexion_workers;
 pthread_t hilo_peticiones_worker;
 char* superblock_path, *hashes_path, *bitmap_path, *files_path, *blocks_path; 
-int fs_size, block_size; 
+uint32_t fs_size, block_size; 
 
 
 void load_storage_config(char* path);
