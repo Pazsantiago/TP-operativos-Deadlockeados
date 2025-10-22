@@ -1,20 +1,36 @@
 #include "main.h"
 
+//config
 t_config* config;
 t_master_config master_config;
+
+//loggers
 t_log* logger;
 t_log* logger_de_comunicacion;
+
+//sockets
 int master_server, conexion_con_qc, conexion_con_worker;
-int contador_ids = 0;
+
+// contadores de ids
+int contador_ids_query = 0;
+int contador_ids_qc = 0;
+
+//listas de modulos y querys
 t_list* qc_conectados;
 t_list* workers_conectados;
 t_list* lista_queries; // para tener registro completo 
+
+//colas de planificacion
 t_queue* cola_ready;
 t_queue* cola_exec;
+
+//hilos
 pthread_t hilo_conexion;
 pthread_t hilo_peticiones_qc;
 pthread_t hilo_peticiones_worker;
 pthread_t hilo_planificador;
+
+//semaforos
 pthread_mutex_t mutex_queries = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
@@ -50,39 +66,6 @@ int main(int argc, char* argv[]) {
     // MASTER acepta conexiones y las distribuye según el handshake
     pthread_create(&hilo_conexion, NULL, aceptar_conexiones, NULL);
 
-    // conexion_con_worker = esperar_conexion_de(WORKER_CON_MASTER, master_server);
-
-    // if(conexion_con_qc < 0) {
-    //     log_error(logger_de_comunicacion, "MODULO WORKER NO PUDO CONECTARSE CON MASTER!");
-    //     liberar_master();
-    //     exit(EXIT_FAILURE);
-    // }
-
-    // log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
-
-    //EJEMPLO de envio de datos con serializacion:
-    // int num = 7;
-    // int tam_numero = sizeof(int);
-
-    // char* string = "porfa que ande";
-    // int tam_string = strlen(string) + sizeof(uint32_t) + 1;
-
-    // payload_t *payload = payload_create(tam_string);
-
-    // // payload_add(payload, &num, sizeof(int));
-    // payload_add_string(payload, string);
-
-    // paquete_t* pack = crear_paquete(TEXTO, payload);
-
-    // if(enviar_paquete(conexion_con_qc, pack) != OK){
-    //     printf("fallo al enviar el paquete a memoria");
-    //     exit(EXIT_FAILURE);
-    // }
-
-    // payload_destroy(payload);
-    // liberar_paquete(pack);
-    //fin de ejemplo
-
     pthread_join(hilo_conexion, NULL);
     list_destroy_and_destroy_elements(qc_conectados, free);
     list_destroy_and_destroy_elements(workers_conectados, free);
@@ -96,23 +79,26 @@ t_qc* crear_referencia_a_qc(int id, int socket){
     t_qc* nuevo_qc = malloc(sizeof(nuevo_qc)); 
     nuevo_qc->id = id;
     nuevo_qc->conexion_qc = socket;
-    list_add(qc_conectados, nuevo_qc);
     return nuevo_qc;
 }
 
 t_worker* crear_referencia_a_worker(int id, int socket){
-    t_worker* nuevo_worker = malloc(sizeof(nuevo_worker)); 
+    t_worker* nuevo_worker = malloc(sizeof(nuevo_worker));
     nuevo_worker->id = id;
     nuevo_worker->conexion_worker = socket;
     nuevo_worker->estado = LIBRE;
     nuevo_worker->query_actual = -1;
-    list_add(workers_conectados, nuevo_worker);
     return nuevo_worker;
 }
 
 void* atender_qc(void* s){
     int conexion_con_qc = *(int*)s;
-    t_qc* qc_actual;
+    int id = contador_ids_qc++;
+    t_qc* qc_actual = crear_referencia_a_qc(id, conexion_con_qc); 
+    list_add(qc_conectados, qc_actual);
+
+    log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id); //no lo dice el enuciado pero lo agregamos
+
     while(1){
         paquete_t* pack = recibir_paquete(conexion_con_qc);
 
@@ -124,23 +110,26 @@ void* atender_qc(void* s){
 
         switch (pack->cod_op)
         {
-            case MANDAR_ID:
+            case MANDAR_QUERY:
             {
                 char* path_query = payload_read_string(pack->payload);
                 int prioridad;
                 payload_read(pack->payload, &prioridad, sizeof(int));
 
                 pthread_mutex_lock(&mutex_queries);
-
+                
+                //creamos la query
                 t_query* nueva_query = malloc(sizeof(t_query));
-                nueva_quey->id = contador_ids++;
+                nueva_quey->id = contador_ids_query++;
                 nueva_query->path =strdup(path_query);
                 nueva_query->prioridad = prioridad;
                 nueva_query->estado = READY;
-                nueva_query->socket_qc = conexion_con_qc;
                 nueva_query->worker_asignado = -1;
 
-                list_add(lista_queries, nueva_query);
+                //la asociamos al qc que se conecto
+                qc_actual->query_asociada = nueva_query;
+
+                list_add(lista_queries, qc_actual->query_asociada);
 
                 pthread_mutex_unlock(&mutex_queries);
 
@@ -155,11 +144,6 @@ void* atender_qc(void* s){
                 pthread_mutex_unlock(&mutex_ready); //ver posible uso de monitores        
 
                 break;         
-               /* int id;
-                payload_read(pack->payload, &id, sizeof(id));
-                qc_actual = crear_referencia_a_qc(id, conexion_con_qc); 
-                log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id);
-                break;*/
             }
         }
         
@@ -178,7 +162,7 @@ void* atender_worker(void* s){
 
         if (pack == NULL)
         {
-            perror("Error al recibir paquete de QUERY CONTROL");
+            perror("Error al recibir paquete de WORKER");
             exit(EXIT_FAILURE);
         }
 
@@ -188,7 +172,9 @@ void* atender_worker(void* s){
             {
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
-                worker_actual = crear_referencia_a_worker(id, conexion_con_worker); 
+                worker_actual = crear_referencia_a_worker(id, conexion_con_worker);
+                list_add(workers_conectados, worker_actual);
+
                 log_info(logger, "\n## Se conecta el Worker %d - Cantidad total de Workers: %d",
                          worker_actual->id, 
                          list_size(workers_conectados));
@@ -204,7 +190,7 @@ void* atender_worker(void* s){
 
 void* aceptar_conexiones(){
     while(1){
-        // MASTER espera que QUERY CONTROL se conecte
+        // MASTER espera que QUERY CONTROL o WORKER se conecte
         int conexion_con_modulo = accept(master_server, NULL, NULL);
 
         if(conexion_con_modulo < 0) {
@@ -233,7 +219,7 @@ void* aceptar_conexiones(){
             break;
         
         case WORKER_CON_MASTER:
-            log_debug(logger_de_comunicacion, "MODULO MASTER CONECTO CON MASTER EXITOSAMENTE!");
+            log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
             conexion_con_worker = conexion_con_modulo;
             pthread_create(&hilo_peticiones_worker, NULL, atender_worker, &conexion_con_worker);
             pthread_detach(hilo_peticiones_worker);

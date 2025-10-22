@@ -14,7 +14,16 @@ typedef struct {
 
 typedef struct{
     int id;
-    int conexion_qc;    
+    char* path;
+    int prioridad;
+    estado_query_t estado;
+    int worker_asignado;
+} t_query;
+
+typedef struct{
+    int id;
+    int conexion_qc;
+    t_query* query_asociada;    
 } t_qc;
 
 typedef struct{
@@ -29,15 +38,6 @@ typedef enum{
     EXEC,
     EXIT
 } estado_query_t;
-
-typedef struct{
-    int id;
-    char* path;
-    int prioridad;
-    estado_query_t estado;
-    int socket_qc;
-    int worker_asignado;
-} t_query;
 
 typedef enum{
     LIBRE,
