@@ -1,4 +1,5 @@
 #include "main.h"
+#include <limits.h> //me sirve para encontrar minimos
 
 //config
 t_config* config;
@@ -28,7 +29,9 @@ t_queue* cola_exec;
 pthread_t hilo_conexion;
 pthread_t hilo_peticiones_qc;
 pthread_t hilo_peticiones_worker;
-pthread_t hilo_planificador;
+pthread_t hilo_planificador_fifo;
+pthread_t hilo_planificador_prioridades;
+pthread_t hilo_aging;
 
 //semaforos
 pthread_mutex_t mutex_queries = PTHREAD_MUTEX_INITIALIZER;
@@ -52,28 +55,46 @@ int main(int argc, char* argv[]) {
     workers_conectados = list_create();
     lista_queries = list_create();
 
-    //inicializamos colas
+    //inicializamos colas de planificacion
     cola_ready = queue_create();
     cola_exec = queue_create();
     
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
 
-    // MASTER inicia hilo aparte para la planificacion 
-    pthread_create(&hilo_planificador, NULL, planificador_fifo, NULL);
-    pthread_detach(hilo_planificador);
-
     // MASTER acepta conexiones y las distribuye según el handshake
     pthread_create(&hilo_conexion, NULL, aceptar_conexiones, NULL);
 
+    // MASTER inicia hilos aparte para la planificacion 
+    if (strcmp(master_config.algoritmo_planificacion, "FIFO") == 0) {
+        //Fifo
+        pthread_create(&hilo_planificador_fifo, NULL, planificador_fifo, NULL);
+        pthread_detach(hilo_planificador_fifo);
+    } else if (strcmp(master_config.algoritmo_planificacion, "PRIORIDADES") == 0) {
+        //Prioridades
+        pthread_create(&hilo_planificador_prioridades, NULL, planificador_prioridades, NULL);
+        pthread_detach(hilo_planificador_prioridades);
+        //Aging
+        pthread_create(&hilo_aging, NULL, hilo_aging_funcion, NULL);
+        pthread_detach(hilo_aging);
+    } else {
+        log_error(logger_de_comunicacion, "Algoritmo de planificacion incorrecto, cerrando Master");
+        pthread_join(hilo_conexion, NULL);
+        list_destroy_and_destroy_elements(qc_conectados, free);
+        list_destroy_and_destroy_elements(workers_conectados, free);
+        liberar_master();
+    }
+
+    
+    //Terminamos el master
     pthread_join(hilo_conexion, NULL);
     list_destroy_and_destroy_elements(qc_conectados, free);
     list_destroy_and_destroy_elements(workers_conectados, free);
     //liberar_master()
-    return 0;
-}
+        return 0;
+    }
 
-// server multihilo para atender las peticiones de los QC y workers
+// ********************* SERVER MULTIHILO DE MASTER *********************
 
 t_qc* crear_referencia_a_qc(int id, int socket){
     t_qc* nuevo_qc = malloc(sizeof(nuevo_qc)); 
@@ -120,11 +141,14 @@ void* atender_qc(void* s){
                 
                 //creamos la query
                 t_query* nueva_query = malloc(sizeof(t_query));
-                nueva_quey->id = contador_ids_query++;
-                nueva_query->path =strdup(path_query);
+                nueva_query->id = contador_ids_query++;
+                nueva_query->path = strdup(path_query);
                 nueva_query->prioridad = prioridad;
                 nueva_query->estado = READY;
                 nueva_query->worker_asignado = -1;
+                nueva_query->program_counter = 0;
+                nueva_query->tiempo_en_ready = time(NULL);
+                nueva_query->fue_desalojada = false;
 
                 //la asociamos al qc que se conecto
                 qc_actual->query_asociada = nueva_query;
@@ -180,6 +204,30 @@ void* atender_worker(void* s){
                          list_size(workers_conectados));
                 break;
             }
+            case DEVOLVER_PC:
+            {
+                int query_id;
+                uint32_t pc;
+                payload_read(pack->payload, &query_id, sizeof(int));
+                payload_read(pack->payload, &pc, sizeof(uint32_t));
+                
+                // Buscar la query desalojada y actualizar su PC
+                pthread_mutex_lock(&mutex_queries);
+                for(int i = 0; i < list_size(lista_queries); i++) {
+                    t_query* q = list_get(lista_queries, i);
+                    if(q->id == query_id && q->estado == READY) {
+                        q->program_counter = pc;
+                        q->fue_desalojada = true;
+                        q->tiempo_en_ready = time(NULL); // Reiniciar tiempo para aging
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&mutex_queries);
+                
+                log_info(logger, "\n## Worker %d devolvió PC %u para query %d", 
+                         worker_actual->id, pc, query_id);
+                break;
+            }
         }
         
         
@@ -232,7 +280,10 @@ void* aceptar_conexiones(){
             break;
         }
         }
-} 
+}
+
+// ********************* FIN SERVER MULTIHILO DE MASTER *********************
+
 
 void load_master_config(char* path) {
 
@@ -256,6 +307,8 @@ void liberar_master() {
     log_destroy(logger_de_comunicacion);
     config_destroy(config);
 }
+
+// ********************* PLANIFICADOR FIFO *********************
 
 void* planificador_fifo(){
     while(1){
@@ -290,7 +343,7 @@ t_worker* buscar_worker_libre(){
     return NULL;
 }
 
-void asignar_a_worker(t_query* q, t_worker worker_libre){
+void asignar_a_worker(t_query* q, t_worker* worker_libre){
 
     //Configuro la query
     q->estado = EXEC;
@@ -310,22 +363,187 @@ void asignar_a_worker(t_query* q, t_worker worker_libre){
 
 void enviar_query_a_worker(t_worker* worker, t_query* query){
 
-    uint32_t tamaño = sizeof(int) + sizeof(int) + strlen(query->path) + 1 + sizeof(uint32_t);
+    uint32_t size = sizeof(int) + sizeof(int) + strlen(query->path) + 1 + sizeof(uint32_t);
     payload_t* payload = payload_create(size);
 
     payload_add(payload, &(query->id), sizeof(int));
     payload_add_string(payload, query->path);
     payload_add(payload, &(query->prioridad), sizeof(int));
+    payload_add(payload, &(query->program_counter), sizeof(uint32_t));
 
     paquete_t* paquete = crear_paquete(MANDAR_QUERY, payload);
 
     enviar_paquete(worker->conexion_worker, paquete);
 
+    log_info(logger, "\n## Se envía la Query <%d> (<%d>) al Worker <%d>", 
+                         query->id, query->prioridad, worker->id);
+
     payload_destroy(paquete->payload);
     liberar_paquete(paquete);
-
-    log_info(logger, "\n## Se envia la Query %d (%d) al Worker %d",
-            query->id,
-            query->prioridad;
-            worker->id);
 }
+
+// ********************* FIN PLANIFICADOR FIFO *********************
+
+// ********************* PLANIFICADOR PRIORIDADES *********************
+
+void* planificador_prioridades(){
+    while(1){
+        pthread_mutex_lock(&mutex_ready);
+        pthread_mutex_lock(&mutex_workers);
+
+        bool hay_queries_en_ready = !queue_is_empty(cola_ready);
+        t_worker* worker_libre = buscar_worker_libre();
+
+        if(hay_queries_en_ready){
+            // Ordenamos la cola por prioridad
+            list_sort(cola_ready->elements, comparar_prioridades);
+            t_query* query_prioritaria = queue_pop(cola_ready);
+            
+            if(worker_libre != NULL){
+                pthread_mutex_unlock(&mutex_ready);
+                asignar_a_worker(query_prioritaria, worker_libre);
+            } else {
+                // No hay workers libres, verificamos si se puede desalojar
+                t_worker* worker_con_menor_prioridad = buscar_worker_con_menor_prioridad(query_prioritaria->prioridad);
+                
+                if(worker_con_menor_prioridad != NULL){
+                    // Se puede desalojar
+                    pthread_mutex_unlock(&mutex_ready);
+                    desalojar_query_de_worker(worker_con_menor_prioridad, query_prioritaria);
+                } else {
+                    // No se puede desalojar, volvemos a ponerla en cola
+                    queue_push(cola_ready, query_prioritaria);
+                    pthread_mutex_unlock(&mutex_ready);
+                    pthread_mutex_unlock(&mutex_workers);
+                }
+            }
+        } else {
+            pthread_mutex_unlock(&mutex_ready);
+            pthread_mutex_unlock(&mutex_workers);
+        }
+        
+    }
+}
+
+t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
+    t_worker* worker_con_menor_prioridad = NULL;
+    int menor_prioridad_encontrada = INT_MAX;
+    
+    for(int i = 0; i < list_size(workers_conectados); i++){
+        t_worker* w = list_get(workers_conectados, i);
+        if(w->estado == OCUPADO){
+            // Buscamos la query que esta ejecutando el worker
+            pthread_mutex_lock(&mutex_queries);
+            for(int j = 0; j < list_size(lista_queries); j++){
+                t_query* q = list_get(lista_queries, j);
+                if(q->worker_asignado == w->id && q->estado == EXEC){
+                    // Si la prioridad de la query en ejecucion es mayor que la nueva
+                    // y es la menor prioridad encontrada hasta ahora, entonces es el candidato
+                    if(q->prioridad < prioridad_nueva && q->prioridad < menor_prioridad_encontrada){
+                        worker_con_menor_prioridad = w;
+                        menor_prioridad_encontrada = q->prioridad;
+                    }
+                    break;
+                }
+            }
+            pthread_mutex_unlock(&mutex_queries);
+        }
+    }
+    return worker_con_menor_prioridad;
+}
+
+
+
+void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva){
+    // Buscamos la query que está ejecutando el worker
+    pthread_mutex_lock(&mutex_queries);
+    t_query* query_a_desalojar = NULL;
+    for(int i = 0; i < list_size(lista_queries); i++){
+        t_query* q = list_get(lista_queries, i);
+        if(q->worker_asignado == worker->id && q->estado == EXEC){
+            query_a_desalojar = q;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_queries);
+    
+    if(query_a_desalojar != NULL){
+        // Enviar comando de desalojo al worker
+        uint32_t size = sizeof(int);
+        payload_t* payload = payload_create(size);
+        payload_add(payload, &(query_a_desalojar->id), sizeof(int));
+        
+        paquete_t* paquete = crear_paquete(DESALOJAR_QUERY, payload);
+        enviar_paquete(worker->conexion_worker, paquete);
+        
+        payload_destroy(paquete->payload);
+        liberar_paquete(paquete);
+        
+        // Cambiamos el estado de la query desalojada
+        query_a_desalojar->estado = READY;
+        query_a_desalojar->worker_asignado = -1;
+        query_a_desalojar->tiempo_en_ready = time(NULL);
+        
+        // Liberamos el worker
+        worker->estado = LIBRE;
+        worker->query_actual = -1;
+        
+        // Asignamos la nueva query al worker
+        asignar_a_worker(query_nueva, worker);
+        
+        log_info(logger, "\n## Se desaloja la Query <%d> (<%d>) del Worker <%d> - Motivo: <%d>",
+                 query_a_desalojar->id, query_a_desalojar->prioridad, worker->id, query_nueva->prioridad);
+    }
+}
+
+bool comparar_prioridades(void* a, void* b){
+    t_query* query_a = (t_query*)a;
+    t_query* query_b = (t_query*)b;
+    
+    // Menor numero = mayor prioridad
+    return query_a->prioridad < query_b->prioridad;
+}
+
+// ********************* FIN PLANIFICADOR PIORIDADES *********************
+
+// ********************* AGING *********************
+
+void* hilo_aging_funcion(){
+    while(1){
+        sleep(master_config.tiempo_aging / 1000); // Convertir ms a segundos
+        aplicar_aging();
+    }
+}
+
+void aplicar_aging(){
+    pthread_mutex_lock(&mutex_queries);
+    pthread_mutex_lock(&mutex_ready);
+    
+    time_t tiempo_actual = time(NULL);
+    int prioridad_anterior;
+    
+    for(int i = 0; i < list_size(lista_queries); i++){
+        t_query* q = list_get(lista_queries, i);
+        if(q->estado == READY){
+            // Calcular tiempo transcurrido en READY
+            double tiempo_transcurrido = difftime(tiempo_actual, q->tiempo_en_ready);
+            
+            // Si paso el tiempo de aging reducimos prioridad
+            if(tiempo_transcurrido >= master_config.tiempo_aging / 1000.0){
+                if(q->prioridad > 0){ // Nos fijamos de no reducir por debajo de 0
+                    prioridad_anterior = q->prioridad; //guardamos el anterior para logearlo despues
+                    q->prioridad--;
+                    q->tiempo_en_ready = tiempo_actual; // Reiniciamos contador
+                    
+                    log_info(logger, "\n##<%d> Cambio de prioridad: <PRIORIDAD_ANTERIOR> - <%d>", 
+                             q->id, prioridad_anterior, q->prioridad);
+                }
+            }
+        }
+    }
+    
+    pthread_mutex_unlock(&mutex_ready);
+    pthread_mutex_unlock(&mutex_queries);
+}
+
+// ********************* FIN AGING *********************

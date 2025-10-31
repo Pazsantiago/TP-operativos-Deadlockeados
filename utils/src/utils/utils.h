@@ -39,7 +39,10 @@ typedef enum {
     NUMERO = 1,
     TEXTO,
     MANDAR_ID,
-    MANDAR_QUERY
+    MANDAR_QUERY,
+    DESALOJAR_QUERY,
+    DEVOLVER_PC,
+    REANUDAR_QUERY
 } tipo_op;
 
 
