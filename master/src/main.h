@@ -65,5 +65,10 @@ void enviar_query_a_worker(t_worker* worker, t_query* query);
 void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva);
 void aplicar_aging();
 bool comparar_prioridades(void* a, void* b);
+t_worker* buscar_worker_por_id(int id);
+void cancelar_query(t_query* q);
+t_query* buscar_query_por_id(int id);
+void notificar_desconexion_a_qc(t_query* q);
+t_qc* buscar_qc_asociado(t_query* q);
 
 #endif

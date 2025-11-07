@@ -42,7 +42,8 @@ typedef enum {
     MANDAR_QUERY,
     DESALOJAR_QUERY,
     DEVOLVER_PC,
-    REANUDAR_QUERY
+    REANUDAR_QUERY,
+    FINALIZAR_QUERY_CON_ERROR
 } tipo_op;
 
 
