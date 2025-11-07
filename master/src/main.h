@@ -70,5 +70,6 @@ void cancelar_query(t_query* q);
 t_query* buscar_query_por_id(int id);
 void notificar_desconexion_a_qc(t_query* q);
 t_qc* buscar_qc_asociado(t_query* q);
+void reenviar_resultado_a_qc(t_qc* qc_destino, char* resultado, int id_query);
 
 #endif

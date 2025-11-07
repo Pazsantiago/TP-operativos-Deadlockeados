@@ -269,6 +269,31 @@ void* atender_worker(void* s){
                          worker_actual->id, pc, query_id);
                 break;
             }
+            case RESULTADO_LECTURA:
+            {
+                int id_query;
+                char* resultado;
+
+                payload_read(pack->payload, &id_query, sizeof(int));
+                resultado = payload_read_string(pack->payload);
+
+                pthread_mutex_lock(&mutex_queries);
+                t_qc* qc_destino = buscar_qc_asociado(id_query);
+                pthread_mutex_unlock(&mutex_queries);
+
+                // se le envía el res recibido por el worker al qc asociado
+                if (qc_destino != NULL){ 
+
+                 reenviar_resultado_a_qc(qc_destino, resultado, id_query);
+                 log_info(logger, "\n## Se envía un mensaje de lectura de la Query %d en el Worker %d al Query Control %d",
+                                    id_query,
+                                    worker_actual->id,
+                                    qc_destino->id); // la parte del qc no está en el log obligatorio pero supongo que es útil agregarlo
+
+                }
+                free(resultado);
+                break;
+            }
         }
         
         
@@ -665,4 +690,19 @@ t_qc* buscar_qc_asociado(t_query* q){
     }
 
     return NULL;
+} // esta func también la uso para enviar resultados al qc
+
+//********* FIN FUNCIONES PARA DESCONEXION WORKER**********
+
+//******* Lecturas y devoluciones de resultados ******
+
+void reenviar_resultado_a_qc(t_qc* qc_destino, char* resultado, int id_query){
+
+    payload_t* p = payload_create(sizeof(int) + strlen(resultado) + 1 + sizeof(uint32_t));
+    payload_add(p, &id_query, sizeof(int));
+    payload_add_string(p, resultado);
+    paquete_t* paquete = crear_paquete(RESULTADO_LECTURA, p);
+    enviar_paquete(qc_destino->conexion_qc, paquete);
+    liberar_paquete(paquete);
+    payload_destroy(p);
 }
