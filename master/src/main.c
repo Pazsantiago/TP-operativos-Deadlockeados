@@ -367,8 +367,26 @@ void load_master_config(char* path) {
 }
 
 void liberar_master() {
+    log_info(logger, "Cerrando Master y liberando recursos...");
+
+    // libero todas las listas
+    list_destroy_and_destroy_elements(workers_conectados, free);
+    list_destroy_and_destroy_elements(qc_conectados, free);
+    list_destroy_and_destroy_elements(lista_queries, free);
+
+    // libero colas
+    queue_destroy(cola_ready);
+    queue_destroy(cola_exec);
+
+    // destruyo los mutex
+    pthread_mutex_destroy(&mutex_ready);
+    pthread_mutex_destroy(&mutex_exec);
+    pthread_mutex_destroy(&mutex_workers);
+    pthread_mutex_destroy(&mutex_queries);
+
     close(master_server);
     close(conexion_con_qc);
+    close(conexion_con_worker);
     log_destroy(logger);
     log_destroy(logger_de_comunicacion);
     config_destroy(config);
@@ -605,7 +623,7 @@ void aplicar_aging(){
                     q->prioridad--;
                     q->tiempo_en_ready = tiempo_actual; // Reiniciamos contador
                     
-                    log_info(logger, "\n##<%d> Cambio de prioridad: <PRIORIDAD_ANTERIOR> - <%d>", 
+                    log_info(logger, "\n##<%d> Cambio de prioridad: <%d> - <%d>", 
                              q->id, prioridad_anterior, q->prioridad);
                 }
             }
