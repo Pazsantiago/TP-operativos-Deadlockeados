@@ -946,29 +946,29 @@ int main(int argc, char* argv[]) {
     
     
 
-    char* file = "arch0"; 
-    char* tag = "tag_0_0_0";
-    int tamanio = 512;
+    char* file = "MATERIAS"; 
+    char* tag = "BASE";
+    int tamanio = 64 * 2;
     uint32_t query_id = 0;
     crear_nuevo_file(file, tag);
     truncar_archivo(query_id, file, tag, tamanio);
-    tag_de_file(query_id, file, tag, "tag_0_0_1");
-    char* data = "Nuevo contenido";
+    char* data = "Hola mundo";
     escribir_bloque(query_id, file, tag, 0, data); 
     void* buffer = malloc(block_size);
     leer_bloque(query_id, file, tag, 0, buffer); 
     log_info(logger, "Contenido del bloque FISICO %d: %s\n", 0, (char*)buffer);
+    truncar_archivo(query_id, file, tag, 64);
     commit_tag(query_id, file, tag);
+    char* tag2 = "V2";
+    tag_de_file(query_id, file, tag, tag2);
     eliminar_tag(query_id, file, tag);
-    free(buffer);         
-    // tag = "tag_0_0_2";
-    // crear_nuevo_file(file, tag);
-    // truncar_archivo(query_id, file, tag, tamanio);
-    // escribir_bloque(query_id, file, tag, 0, data);
-    // commit_tag(query_id, file, tag); 
+    eliminar_tag(query_id, file, tag2);
+    free(buffer);          
     // // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
     // //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
     // // }
+    //Aca probar errores
+    
     pthread_join(hilo_conexion_workers, NULL);
     liberar_storage();
     return 0;

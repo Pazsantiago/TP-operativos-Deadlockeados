@@ -1,10 +1,22 @@
 #ifndef MAIN_H_
 #define MAIN_H_
 
+#include <time.h> //ver si me anda
+#include <stdbool.h> //ver si me anda
 #include "utils/utils.h"
 #include "utils/servidor.h"
 #include "utils/serializacion.h"
 
+typedef enum{
+    READY,
+    EXEC,
+    EXIT
+} estado_query_t;
+
+typedef enum{
+    LIBRE,
+    OCUPADO
+} estado_worker_t;
 typedef struct {
     char* puerto_escucha;
     char* algoritmo_planificacion;
@@ -14,7 +26,19 @@ typedef struct {
 
 typedef struct{
     int id;
-    int conexion_qc;    
+    char* path;
+    int prioridad;
+    estado_query_t estado;
+    int worker_asignado;
+    uint32_t program_counter;  // Para manejar desalojo y reanudación
+    time_t tiempo_en_ready;   // Para calcular aging
+    bool fue_desalojada;      // Para saber si fue desalojada previamente
+} t_query;
+
+typedef struct{
+    int id;
+    int conexion_qc;
+    t_query* query_asociada;    
 } t_qc;
 
 typedef struct{
@@ -24,26 +48,6 @@ typedef struct{
     int query_actual;  
 } t_worker;
 
-typedef enum{
-    READY,
-    EXEC,
-    EXIT
-} estado_query_t;
-
-typedef struct{
-    int id;
-    char* path;
-    int prioridad;
-    estado_query_t estado;
-    int socket_qc;
-    int worker_asignado;
-} t_query;
-
-typedef enum{
-    LIBRE,
-    OCUPADO
-} estado_worker_t;
-
 void load_master_config(char* path);
 void liberar_master();
 void* aceptar_conexiones();
@@ -52,8 +56,20 @@ void* atender_qc(void* s);
 t_worker* crear_referencia_a_worker(int id, int socket);
 void* atender_worker(void* s);
 void* planificador_fifo();
+void* planificador_prioridades();
+void* hilo_aging_funcion();
 t_worker* buscar_worker_libre();
-void asignar_a_worker(t_query* q, t_worker worker_libre);
+t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva);
+void asignar_a_worker(t_query* q, t_worker* worker_libre);
 void enviar_query_a_worker(t_worker* worker, t_query* query);
+void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva);
+void aplicar_aging();
+bool comparar_prioridades(void* a, void* b);
+t_worker* buscar_worker_por_id(int id);
+void cancelar_query(t_query* q);
+t_query* buscar_query_por_id(int id);
+void notificar_desconexion_a_qc(t_query* q);
+t_qc* buscar_qc_asociado(t_query* q);
+void reenviar_resultado_a_qc(t_qc* qc_destino, char* resultado, int id_query);
 
 #endif
