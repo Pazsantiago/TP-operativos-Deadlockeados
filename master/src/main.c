@@ -1,5 +1,4 @@
 #include "main.h"
-#include <limits.h> //me sirve para encontrar minimos
 
 //config
 t_config* config;
@@ -213,7 +212,8 @@ void* atender_worker(void* s){
                 t_query* q = buscar_query_por_id(id_query);
 
                 if(q != NULL){
-                    q->estado = EXIT;
+                    q->estado = READY;
+                    q->worker_asignado = -1;
                     log_info(logger, "\n## Query %d finalizada con error (Worker %d desconectado", id_query, worker_actual->id);
 
                     notificar_desconexion_a_qc(q);
@@ -252,7 +252,7 @@ void* atender_worker(void* s){
                 payload_read(pack->payload, &query_id, sizeof(int));
                 payload_read(pack->payload, &pc, sizeof(uint32_t));
                 
-                // Buscar la query desalojada y actualizar su PC
+                // Buscamos la query desalojada o cancelada y actualizamos su PC
                 pthread_mutex_lock(&mutex_queries);
                 for(int i = 0; i < list_size(lista_queries); i++) {
                     t_query* q = list_get(lista_queries, i);
@@ -640,7 +640,7 @@ void aplicar_aging(){
 
 t_worker* buscar_worker_por_id(int id){
     for (int i=0; i < list_size(workers_conectados); i++){
-        t_worker* w = list_get(workers_conectados, id);
+        t_worker* w = list_get(workers_conectados, i);
         if(w->id == id) return w;
     }
 
@@ -648,28 +648,65 @@ t_worker* buscar_worker_por_id(int id){
 } // funcion auxiliar para encontrar el worker asociado a la query a cancelar
 
 void cancelar_query(t_query* q){
+    t_worker* worker_de_query = buscar_worker_por_id(q->worker_asignado);
 
     // Si la Query se encuentra en READY, se envia a EXIT directamente
     if(q->estado == READY){
         q->estado = EXIT;
+        q->worker_asignado = -1; //para que no tenga worker asignado
+
+        // La removemos de la cola ready
+        pthread_mutex_lock(&mutex_queries);
+        pthread_mutex_lock(&mutex_ready);
+        for(int i = 0; i < list_size(cola_ready->elements); i++){
+
+            t_query* q_a_eliminar_ready = list_get(cola_ready->elements, i);
+
+            if(q_a_eliminar_ready->id == q->id){
+            list_remove(cola_ready->elements, i);
+            break;}
+        }
+        pthread_mutex_unlock(&mutex_ready);
+        pthread_mutex_unlock(&mutex_queries);
     }
+
+
     // Si la Query se encuentra en EXEC, se le notifica al Worker para que la desaloje
     else if (q->estado == EXEC){
         pthread_mutex_lock(&mutex_workers);
-        t_worker* w = buscar_worker_por_id(q->worker_asignado);
-        if(w != NULL){
+        if(worker_de_query != NULL){
             paquete_t* paquete_cancelado = crear_paquete(DESALOJAR_QUERY, NULL);
-            enviar_paquete(w->conexion_worker, paquete_cancelado);
+            enviar_paquete(worker_de_query->conexion_worker, paquete_cancelado);
             liberar_paquete(paquete_cancelado);
 
-            w-> estado = LIBRE;
-            w->query_actual = -1;
-
-            log_info(logger, "\n## Se desaloja la Query %d del Worker %d", q->id, w->id);
+            log_info(logger, "\n## Se desaloja la Query %d del Worker %d", q->id, worker_de_query->id);
         }
 
          q->estado = EXIT;
+         q->worker_asignado = -1;
+
+        // La removemos de la cola exec
+        pthread_mutex_lock(&mutex_queries);
+        pthread_mutex_lock(&mutex_exec);
+        for(int i = 0; i < list_size(cola_exec->elements); i++){
+
+            t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
+
+            if(q_a_eliminar_exec->id == q->id){
+            list_remove(cola_exec->elements, i);
+            break;}
+        }
+        pthread_mutex_unlock(&mutex_exec);
+        pthread_mutex_unlock(&mutex_queries);
     } 
+    
+    //Finalmente liberamos el worker
+    if (worker_de_query =! NULL)
+    {
+        worker_de_query->estado = LIBRE;
+        worker_de_query->query_actual = -1;
+    }
+    
 }
 //******* FIN FUNCIONES PARA DESCONEXION QC*************
 

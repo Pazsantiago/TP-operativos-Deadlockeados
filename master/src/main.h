@@ -1,11 +1,12 @@
 #ifndef MAIN_H_
 #define MAIN_H_
 
-#include <time.h> //ver si me anda
-#include <stdbool.h> //ver si me anda
 #include "utils/utils.h"
 #include "utils/servidor.h"
 #include "utils/serializacion.h"
+#include <time.h> //para sacar el tiempo
+#include <stdbool.h> //booleanos
+#include <limits.h> //me sirve para encontrar minimos
 
 typedef enum{
     READY,
