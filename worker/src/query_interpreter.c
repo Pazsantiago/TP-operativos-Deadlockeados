@@ -232,21 +232,32 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if(respuesta == NULL) {
-        log_error(logger, "Query %d: No se recibió respuesta de Storage para CREATE", query_id);
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para CREATE %s:%s", query_id, nombre_archivo, nombre_etiqueta);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
     }
 
-    if(respuesta->cod_op == OP_EXITOSA) {
-        log_info(logger, "## Query %d: - Instrucción realizada: CREATE", query_id);
-        log_info(logger, "Query %d: CREATE exitoso para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
-    } else {
-        log_error(logger, "Query %d: CREATE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+    switch (respuesta->cod_op) {
+        case OP_EXITOSA:
+            log_info(logger, "## Query %d: - Instrucción realizada: CREATE", query_id);
+            log_info(logger, "Query %d: CREATE exitoso para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+            break;
+
+        case FILE_PREEXISTENTE:
+            log_error(logger, "Query %d: CREATE falló: FILE_PREEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+            break;
+
+        default:
+            log_error(logger, "Query %d: CREATE falló para %s:%s - Código desconocido: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+            break;
     }
 
-    payload_destroy(respuesta->payload);
+    if (respuesta->payload) {
+        payload_destroy(respuesta->payload);
+    }
     liberar_paquete(respuesta);
+
     free(nombre_archivo);
     free(nombre_etiqueta);
 }
@@ -281,21 +292,43 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
-        log_error(logger, "Query %d: No se recibió respuesta de Storage para TRUNCATE", query_id);
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para TRUNCATE %s:%s",
+                  query_id, nombre_archivo, nombre_etiqueta);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
     }
 
-    if (respuesta->cod_op == OP_EXITOSA) {
-        log_info(logger, "## Query %d: - Instrucción realizada: TRUNCATE", query_id);
-        log_info(logger, "## %d - File Truncado %s:%s - Tamaño: %d", query_id, nombre_archivo, nombre_etiqueta, tamanio);
-    } else {
-        log_error(logger, "Query %d: TRUNCATE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+    switch (respuesta->cod_op) {
+
+        case OP_EXITOSA:
+            log_info(logger, "## Query %d: - Instrucción realizada: TRUNCATE", query_id);
+            log_info(logger, "Query %d: TRUNCATE exitoso para %s:%s - Nuevo tamaño: %d",
+                     query_id, nombre_archivo, nombre_etiqueta, tamanio);
+            break;
+
+        case FILE_INEXISTENTE:
+            log_error(logger, "Query %d: TRUNCATE falló: FILE_INEXISTENTE para %s:%s",
+                      query_id, nombre_archivo, nombre_etiqueta);
+            break;
+
+        case ESCRITURA_NO_PERMITIDA:
+            log_error(logger, "Query %d: TRUNCATE falló: ESCRITURA_NO_PERMITIDA para %s:%s "
+                              "(estado = COMMITED)",
+                      query_id, nombre_archivo, nombre_etiqueta);
+            break;
+
+        default:
+            log_error(logger, "Query %d: TRUNCATE falló para %s:%s - Código desconocido: %d",
+                      query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+            break;
     }
 
-    payload_destroy(respuesta->payload);
+    if (respuesta->payload)
+        payload_destroy(respuesta->payload);
+
     liberar_paquete(respuesta);
+
     free(nombre_archivo);
     free(nombre_etiqueta);
 }
@@ -545,27 +578,43 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
     payload_destroy(payload);
     liberar_paquete(paquete);
     
-    // Recibir respuesta con el contenido del bloque
+    // recibir respuesta con el contenido del bloque
     paquete_t* respuesta = recibir_paquete(conexion_storage);
-    if (respuesta == NULL || respuesta->cod_op != OP_EXITOSA) {
-        log_error(logger, "Query %d: Error al recibir bloque de Storage", query_id);
-        if (respuesta) {
-            payload_destroy(respuesta->payload);
-            liberar_paquete(respuesta);
-        }
+
+    if (respuesta == NULL) {
+        log_error(logger, "Query %d: No se recibió respuesta de Storage (respuesta NULL)", query_id);
+        return NULL;
+    }
+
+    if (respuesta->cod_op == OP_EXITOSA) {
+        uint32_t tam_bloque;
+        payload_read(respuesta->payload, &tam_bloque, sizeof(uint32_t));
+        
+        void* datos = malloc(tam_bloque);
+        payload_read(respuesta->payload, datos, tam_bloque);
+        
+        payload_destroy(respuesta->payload);
+        liberar_paquete(respuesta);
+        
+        return datos;
+    } else if (respuesta->cod_op == FILE_INEXISTENTE) {
+        log_error(logger, "Query %d: Storage respondio FILE_INEXISTENTE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
+
+        if (respuesta->payload) payload_destroy(respuesta->payload);
+        liberar_paquete(respuesta);
+        return NULL;
+    } else if (respuesta->cod_op == LECTURA_FUERA_DE_LIMITE) {
+        log_error(logger, "Query %d: Storage respondio LECTURA_FUERA_DE_LIMITE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
+        if (respuesta->payload) payload_destroy(respuesta->payload);
+        liberar_paquete(respuesta);
+        return NULL;
+    } else {
+        log_error(logger, "Query %d: Storage respondio cod_op desconocido %d para %s:%s (bloque %u)", query_id, respuesta->cod_op, file, tag, nro_bloque);
+        if (respuesta->payload) payload_destroy(respuesta->payload);
+        liberar_paquete(respuesta);
         return NULL;
     }
     
-    uint32_t tam_bloque;
-    payload_read(respuesta->payload, &tam_bloque, sizeof(uint32_t));
-    
-    void* datos = malloc(tam_bloque);
-    payload_read(respuesta->payload, datos, tam_bloque);
-    
-    payload_destroy(respuesta->payload);
-    liberar_paquete(respuesta);
-    
-    return datos;
 }
 
 void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marco, uint32_t query_id) {
@@ -590,10 +639,47 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
     liberar_paquete(paquete);
     
     paquete_t* respuesta = recibir_paquete(conexion_storage);
-    if (respuesta) {
-        payload_destroy(respuesta->payload);
-        liberar_paquete(respuesta);
+    if (respuesta == NULL) {
+        log_error(logger, "Query %d: No se recibió respuesta de Storage para ESCRIBIR_BLOQUE", query_id);
+        return;
     }
+
+    switch (respuesta->cod_op) {
+        case OP_EXITOSA:
+            log_info(logger, "Query %d: Flush exitoso - File: %s - Tag: %s - Bloque: %u - Marco: %d",
+                     query_id, file, tag, nro_bloque, marco);
+            break;
+
+        case FILE_INEXISTENTE:
+            log_error(logger, "Query %d: Storage respondió FILE_INEXISTENTE al intentar flush %s:%s (bloque %u)",
+                      query_id, file, tag, nro_bloque);
+            break;
+
+        case ESCRITURA_NO_PERMITIDA:
+            log_error(logger, "Query %d: Storage respondió ESCRITURA_NO_PERMITIDA para %s:%s (bloque %u)",
+                      query_id, file, tag, nro_bloque);
+            break;
+
+        case ESCRITURA_FUERA_DE_LIMITE:
+            log_error(logger, "Query %d: Storage respondió ESCRITURA_FUERA_DE_LIMITE para %s:%s (bloque %u)",
+                      query_id, file, tag, nro_bloque);
+            break;
+
+        case ESPACIO_INSUFICIENTE:
+            log_error(logger, "Query %d: Storage respondió ESPACIO_INSUFICIENTE al intentar flush %s:%s (bloque %u)",
+                      query_id, file, tag, nro_bloque);
+            break;
+
+        default:
+            log_error(logger, "Query %d: Storage respondió código desconocido %d para ESCRIBIR_BLOQUE %s:%s (bloque %u)",
+                      query_id, respuesta->cod_op, file, tag, nro_bloque);
+            break;
+    }
+
+    if (respuesta->payload) {
+        payload_destroy(respuesta->payload);
+    }
+    liberar_paquete(respuesta);
 }
 
 void enviar_lectura_a_master(char* file, char* tag, void* contenido, uint32_t tamanio, uint32_t query_id) {
@@ -664,16 +750,35 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
         return;
     }
 
-    if (respuesta->cod_op == OP_EXITOSA) {
-        log_info(logger, "## Query %d: - Instrucción realizada: TAG", query_id);
-        log_info(logger, "## %d - Tag creado %s:%s", query_id, nombre_archivo_destino, nombre_etiqueta_destino);
-    } else {
-        log_error(logger, "Query %d: TAG falló de %s:%s -> %s:%s - Código: %d", query_id, nombre_archivo_origen, nombre_etiqueta_origen, 
-                  nombre_archivo_destino, nombre_etiqueta_destino, respuesta->cod_op);
+    switch (respuesta->cod_op) {
+        case OP_EXITOSA:
+            log_info(logger, "## Query %d: - Instrucción realizada: TAG", query_id);
+            log_info(logger, "## %d - Tag creado %s:%s", query_id, nombre_archivo_destino, nombre_etiqueta_destino);
+            break;
+
+        case FILE_PREEXISTENTE:
+            log_error(logger, "Query %d: TAG falló: FILE_PREEXISTENTE para destino %s:%s",
+                      query_id, nombre_archivo_destino, nombre_etiqueta_destino);
+            break;
+
+        case FILE_INEXISTENTE:
+            log_error(logger, "Query %d: TAG falló: FILE_INEXISTENTE (origen %s:%s)",
+                      query_id, nombre_archivo_origen, nombre_etiqueta_origen);
+            break;
+
+        default:
+            log_error(logger, "Query %d: TAG falló para %s:%s -> %s:%s - Código desconocido: %d",
+                      query_id,
+                      nombre_archivo_origen, nombre_etiqueta_origen,
+                      nombre_archivo_destino, nombre_etiqueta_destino,
+                      respuesta->cod_op);
+            break;
     }
 
-    payload_destroy(respuesta->payload);
+    if (respuesta->payload)
+        payload_destroy(respuesta->payload);
     liberar_paquete(respuesta);
+
     free(nombre_archivo_origen);
     free(nombre_etiqueta_origen);
     free(nombre_archivo_destino);
@@ -717,14 +822,20 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
         return;
     }
 
+    // Manejo explícito de códigos esperados
     if (respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: COMMIT", query_id);
         log_info(logger, "## %d - Commit realizado %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+    } else if (respuesta->cod_op == FILE_INEXISTENTE) {
+        log_error(logger, "Query %d: COMMIT falló - FILE_INEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+    } else if (respuesta->cod_op == ESCRITURA_NO_PERMITIDA) {
+        log_error(logger, "Query %d: COMMIT falló - ESCRITURA_NO_PERMITIDA para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
     } else {
-        log_error(logger, "Query %d: COMMIT falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+        log_error(logger, "Query %d: COMMIT falló para %s:%s - Código desconocido: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
 
-    payload_destroy(respuesta->payload);
+    // limpiar y salir
+    if (respuesta->payload) payload_destroy(respuesta->payload);
     liberar_paquete(respuesta);
     free(nombre_archivo);
     free(nombre_etiqueta);
@@ -811,15 +922,18 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
     if (respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: DELETE", query_id);
         log_info(logger, "## %d - File eliminado %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+    } else if (respuesta->cod_op == FILE_INEXISTENTE) {
+        log_error(logger, "Query %d: DELETE falló - FILE_INEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
     } else {
         log_error(logger, "Query %d: DELETE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
 
-    payload_destroy(respuesta->payload);
+    if (respuesta->payload) payload_destroy(respuesta->payload);
     liberar_paquete(respuesta);
     free(nombre_archivo);
     free(nombre_etiqueta);
 }
+
 
 void instruccion_end(uint32_t query_id) {
     flush_files_modificados(query_id); //TODO: ver si va aca el flush

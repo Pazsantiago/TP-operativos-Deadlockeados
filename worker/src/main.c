@@ -36,16 +36,17 @@ int main(int argc, char* argv[]) {
                 worker_config.path_scripts, strerror(errno));
         exit(EXIT_FAILURE);
     }
-
-    conexion_master = conectarse_a_modulo("MASTER", worker_config.ip_master, 
-                                         worker_config.puerto_master, 
-                                         WORKER_CON_MASTER, logger_de_comunicacion);
-
+    
     conexion_storage = conectarse_a_modulo("STORAGE", worker_config.ip_storage, 
                                           worker_config.puerto_storage, 
                                           WORKER_CON_STORAGE, logger_de_comunicacion);
 
     uint32_t tam_pagina = obtener_tam_bloque_storage(conexion_storage);
+    
+    conexion_master = conectarse_a_modulo("MASTER", worker_config.ip_master, 
+                                         worker_config.puerto_master, 
+                                         WORKER_CON_MASTER, logger_de_comunicacion);
+
     
     memoria = crear_memoria(worker_config.tam_memoria, tam_pagina, worker_config.algoritmo_reemplazo);
 
