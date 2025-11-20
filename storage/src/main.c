@@ -320,13 +320,17 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
     return OP_EXITOSA;
 }
 
-int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* tag_destino){
-    char* destino = string_from_format("%s/%s/%s", files_path, file, tag_destino);
+int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* file_destino, char* tag_destino){ 
+    char* destino = string_from_format("%s/%s/%s", files_path, file_destino, tag_destino);
     if(ya_existe_el_dir(destino)){
         free(destino);
         return FILE_PREEXISTENTE;
     }
-    char* path_destino = string_from_format("%s/%s/%s", files_path, file, tag_destino);
+    char* path_file_destino = string_from_format("%s/%s", files_path, file_destino);
+    if(!ya_existe_el_dir(path_file_destino)){
+        mkdir(path_file_destino, 0777);
+    }
+    char* path_destino = string_from_format("%s/%s/%s", files_path, file_destino, tag_destino);
     char* origen = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag_origen);
     char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag_origen);
     t_config* meta_config = iniciar_config(meta);
@@ -335,6 +339,7 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* tag_desti
     if(!ya_existe_el_dir(origen)){
         free(origen);
         free(destino);
+        free(path_file_destino);
         return FILE_INEXISTENTE;
     }
     char* fs = string_from_format("%s:%s", file, tag_origen);
@@ -368,6 +373,7 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* tag_desti
     free(origen);
     free(destino);
     free(meta);
+    free(path_file_destino);
     list_destroy_and_destroy_elements(bloques, free);
     pthread_mutex_unlock(mutex_fs);
     free(fs);
@@ -802,11 +808,12 @@ void* atender_workers(void* s){
                 break;
             case OP_TAG:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
-                file = payload_read_string(pack->payload); 
+                file = payload_read_string(pack->payload);
                 char* tag_origen = payload_read_string(pack->payload); 
+                char* file_destino = payload_read_string(pack->payload); 
                 char* tag_destino = payload_read_string(pack->payload);
                 usleep(storage_config.retardo_operacion * 1000);
-                op = tag_de_file(query_id, file, tag_origen, tag_destino);
+                op = tag_de_file(query_id, file, tag_origen, file_destino, tag_destino);
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
@@ -950,7 +957,9 @@ int main(int argc, char* argv[]) {
     char* tag = "BASE";
     int tamanio = 64 * 2;
     uint32_t query_id = 0;
-    crear_nuevo_file(file, tag);
+    crear_nuevo_file(file, tag); 
+    char* file2 = "ALGO";
+    tag_de_file(query_id, file, tag, file2, tag);
     truncar_archivo(query_id, file, tag, tamanio);
     char* data = "Hola mundo";
     escribir_bloque(query_id, file, tag, 0, data); 
@@ -964,9 +973,9 @@ int main(int argc, char* argv[]) {
     eliminar_tag(query_id, file, tag);
     eliminar_tag(query_id, file, tag2);
     free(buffer);          
-    // // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
-    // //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
-    // // }
+    // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
+    //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
+    // }
     //Aca probar errores
     
     pthread_join(hilo_conexion_workers, NULL);
