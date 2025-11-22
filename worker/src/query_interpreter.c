@@ -271,6 +271,14 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
         return;
     }
 
+    uint32_t tam_pagina = memoria->tam_pagina;
+
+    if (tamanio % tam_pagina != 0) {
+        tamanio = ((tamanio + tam_pagina - 1) / tam_pagina) * tam_pagina; // redondeo hacia arriba
+        log_warning(logger, "Query %d: TRUNCATE solicitado %u no es múltiplo de %u - se ajusta a %u",
+                    query_id, tamanio, tam_pagina, tamanio);
+    }
+
     payload_t* payload = payload_create(0);
     payload_add(payload, &query_id, sizeof(uint32_t));         
     payload_add_string(payload, nombre_archivo);               
@@ -342,7 +350,7 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
         return;
     }
 
-    uint32_t tam_pagina = worker_config.tam_memoria / memoria->cant_marcos;
+    uint32_t tam_pagina = memoria->tam_pagina;
     uint32_t primera_pagina = direccion_base / tam_pagina;
     uint32_t offset_inicial = direccion_base % tam_pagina;
     uint32_t bytes_a_escribir = strlen(contenido); 
@@ -449,7 +457,7 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
         return;
     }
 
-    uint32_t tam_pagina = worker_config.tam_memoria / memoria->cant_marcos;
+    uint32_t tam_pagina = memoria->tam_pagina;
     uint32_t primera_pagina = direccion_base / tam_pagina;
     uint32_t offset_inicial = direccion_base % tam_pagina;
     uint32_t bytes_a_leer = tamanio;
@@ -626,7 +634,6 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
     payload_add(payload, &nro_bloque, sizeof(uint32_t));
-    payload_add(payload, &tam_pagina, sizeof(uint32_t));
     payload_add(payload, datos, tam_pagina);
     
     paquete_t* paquete = crear_paquete(ESCRIBIR_BLOQUE, payload);
