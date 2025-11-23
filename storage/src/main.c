@@ -275,15 +275,16 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
 
           
     char* fs = string_from_format("%s:%s", name, tag);
+    if(!ya_existe_el_dir(archivo)){
+        free(archivo);
+        free(bloques_logicos);
+        free(fs);
+        return FILE_INEXISTENTE;
+    }
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
     pthread_mutex_lock(mutex_fs);
     t_list* lista_bloques = obtener_bloques_de(archivo);
 
-    if(!ya_existe_el_dir(archivo)){
-        free(archivo);
-        free(bloques_logicos);
-        return FILE_INEXISTENTE;
-    }
     char* meta = string_from_format("%s/metadata.config", archivo);
     t_config* meta_config = iniciar_config(meta);
     if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
@@ -294,18 +295,18 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
         config_destroy(meta_config);
         return ESCRITURA_NO_PERMITIDA;
     } 
-    int tamaño_actual = config_get_int_value(meta_config, "TAMAÑO") / block_size;
-    int diferencia = abs(tamaño_actual - (nuevo_tamaño / block_size)); //Porque en la resta puede ser negativo si busco achicar   
+    int tamaño_actual = config_get_int_value(meta_config, "TAMAÑO");
+    int bloques = abs(tamaño_actual - nuevo_tamaño) / (int)(block_size); //Porque en la resta puede ser negativo si busco achicar   
     if(nuevo_tamaño < tamaño_actual){ // Achicar archivo
         if(tamaño_actual == 0){return ERROR;}    
-        deasignar_ultimos_hard_links(query_id, name, tag, lista_bloques, diferencia);
+        deasignar_ultimos_hard_links(query_id, name, tag, lista_bloques, bloques);
     }else{ // Agrandar archivo
         int ultimo_hl = 0;
         if(tamaño_actual != 0 || list_size(lista_bloques) == 0){ 
             // ultimo_hl = *(int*)(list_get_maximum(lista_bloques, esMayor));
-            ultimo_hl = list_size(lista_bloques);
+            ultimo_hl = list_size(lista_bloques); // Es la nueva posición a colocar.
         }
-        agregar_hard_links(query_id, name, tag, ultimo_hl, lista_bloques, diferencia);
+        agregar_hard_links(query_id, name, tag, ultimo_hl, lista_bloques, bloques);
     }
     config_set_value(meta_config, "TAMAÑO", string_itoa(nuevo_tamaño));
     config_save(meta_config);
@@ -313,8 +314,10 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
     actualizar_bloques_metadata(archivo, lista_bloques);
     free(archivo);
     free(meta);
-    list_destroy_and_destroy_elements(lista_bloques, free);
     pthread_mutex_unlock(mutex_fs);
+    list_remove_and_destroy_element(lista_bloques, 0, free);
+    list_destroy(lista_bloques);
+    // list_destroy_and_destroy_elements(lista_bloques, free);
     free(bloques_logicos);
     free(fs);
     return OP_EXITOSA;
@@ -345,7 +348,7 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* file_dest
     char* fs = string_from_format("%s:%s", file, tag_origen);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
     pthread_mutex_lock(mutex_fs);
-    t_list* bloques = obtener_bloques_logicos_de(origen);
+    t_list* bloques = obtener_bloques_de(origen);
     mkdir(destino, 0777);
     meta = string_from_format("%s/metadata.config", destino);
     FILE* config = fopen(meta, "w");
@@ -369,6 +372,11 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* file_dest
     config_set_value(meta_config, "ESTADO", "WORK_IN_PROGRESS");
     config_save(meta_config);
     config_destroy(meta_config);
+    pthread_mutex_t* new_mutex_fs = malloc(sizeof(pthread_mutex_t));
+    fs = string_from_format("%s:%s", file_destino, tag_destino);
+    pthread_mutex_init(new_mutex_fs, NULL);
+    dictionary_put(mutex_por_fs, fs, new_mutex_fs);
+    free(fs);
     actualizar_bloques_metadata(path_destino, bloques);
     free(origen);
     free(destino);
@@ -376,7 +384,6 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* file_dest
     free(path_file_destino);
     list_destroy_and_destroy_elements(bloques, free);
     pthread_mutex_unlock(mutex_fs);
-    free(fs);
     return OP_EXITOSA;
 }
 
@@ -763,10 +770,9 @@ void* atender_workers(void* s){
         
         switch (pack->cod_op)
         {
-            uint32_t query_id; 
+            uint32_t query_id, bloque; 
             char* file; 
             char* tag;  
-
             case MANDAR_ID: 
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
@@ -836,7 +842,6 @@ void* atender_workers(void* s){
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
-                int bloque;
                 payload_read(pack->payload, &bloque, sizeof(bloque));
                 void* contenido = 0;
                 payload_read(pack->payload, contenido, block_size); 
@@ -958,21 +963,21 @@ int main(int argc, char* argv[]) {
     int tamanio = 64 * 2;
     uint32_t query_id = 0;
     crear_nuevo_file(file, tag); 
-    char* file2 = "ALGO";
-    tag_de_file(query_id, file, tag, file2, tag);
+    // char* file2 = "ALGO";
+    // tag_de_file(query_id, file, tag, file2, tag);
     truncar_archivo(query_id, file, tag, tamanio);
-    char* data = "Hola mundo";
-    escribir_bloque(query_id, file, tag, 0, data); 
-    void* buffer = malloc(block_size);
-    leer_bloque(query_id, file, tag, 0, buffer); 
-    log_info(logger, "Contenido del bloque FISICO %d: %s\n", 0, (char*)buffer);
-    truncar_archivo(query_id, file, tag, 64);
-    commit_tag(query_id, file, tag);
-    char* tag2 = "V2";
-    tag_de_file(query_id, file, tag, tag2);
-    eliminar_tag(query_id, file, tag);
-    eliminar_tag(query_id, file, tag2);
-    free(buffer);          
+    // char* data = "Hola mundo";
+    // escribir_bloque(query_id, file, tag, 0, data); 
+    // void* buffer = malloc(block_size);
+    // leer_bloque(query_id, file, tag, 0, buffer); 
+    // log_info(logger, "Contenido del bloque FISICO %d: %s\n", 0, (char*)buffer);
+    // truncar_archivo(query_id, file, tag, 64);
+    // commit_tag(query_id, file, tag);
+    // char* tag2 = "V2";
+    // tag_de_file(query_id, file, tag, file, tag2);
+    // eliminar_tag(query_id, file, tag);
+    // eliminar_tag(query_id, file, tag2);
+    // free(buffer);          
     // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
     //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
     // }
