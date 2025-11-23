@@ -755,7 +755,7 @@ void* atender_workers(void* s){
     int conexion_con_worker = *(int*)s;
     t_worker* worker_actual;
     bool atender = true;
-    int op;
+    uint32_t op;
     while(atender){
         paquete_t* pack = recibir_paquete(conexion_con_worker);
 
@@ -782,8 +782,8 @@ void* atender_workers(void* s){
 
             case TAM_BLOQUE_STORAGE:
                 op = OP_EXITOSA;
-                tam_payload = sizeof(op);
-                payload_rta = payload_create(tam_payload) + sizeof(block_size);
+                tam_payload = sizeof(op) + sizeof(uint32_t);
+                payload_rta = payload_create(tam_payload);
                 payload_add(payload_rta, &block_size, sizeof(block_size));
                 break;
             case OP_CREATE:
@@ -861,7 +861,7 @@ void* atender_workers(void* s){
                 payload_read(pack->payload, &bloque, sizeof(bloque));
                 usleep(storage_config.retardo_operacion * 1000); 
                 op = leer_bloque(query_id, file, tag, bloque, buffer);
-                tam_payload = sizeof(op);
+                tam_payload = sizeof(op) + sizeof(block_size);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
                     log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag_destino, bloque);
@@ -892,10 +892,10 @@ void* atender_workers(void* s){
                 log_warning(logger, "Hubo un error con el paquete o la operación elegida");
                 break;
         }
-        
+
         if(pack->cod_op != MANDAR_ID){
             paquete_t* pack_rta = crear_paquete(op, payload_rta);
-            if(enviar_paquete(worker_actual->conexion_worker, pack) != OK){
+            if(enviar_paquete(worker_actual->conexion_worker, pack_rta) != OK){
                 printf("fallo al enviar el paquete a memoria");
                 exit(EXIT_FAILURE);
             }
@@ -958,26 +958,7 @@ int main(int argc, char* argv[]) {
     
     
 
-    char* file = "MATERIAS"; 
-    char* tag = "BASE";
-    int tamanio = 64 * 2;
-    uint32_t query_id = 0;
-    crear_nuevo_file(file, tag); 
-    // char* file2 = "ALGO";
-    // tag_de_file(query_id, file, tag, file2, tag);
-    truncar_archivo(query_id, file, tag, tamanio);
-    // char* data = "Hola mundo";
-    // escribir_bloque(query_id, file, tag, 0, data); 
-    // void* buffer = malloc(block_size);
-    // leer_bloque(query_id, file, tag, 0, buffer); 
-    // log_info(logger, "Contenido del bloque FISICO %d: %s\n", 0, (char*)buffer);
-    // truncar_archivo(query_id, file, tag, 64);
-    // commit_tag(query_id, file, tag);
-    // char* tag2 = "V2";
-    // tag_de_file(query_id, file, tag, file, tag2);
-    // eliminar_tag(query_id, file, tag);
-    // eliminar_tag(query_id, file, tag2);
-    // free(buffer);          
+    
     // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
     //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
     // }

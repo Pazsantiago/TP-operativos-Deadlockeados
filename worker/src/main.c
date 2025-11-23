@@ -40,9 +40,19 @@ int main(int argc, char* argv[]) {
     conexion_storage = conectarse_a_modulo("STORAGE", worker_config.ip_storage, 
                                           worker_config.puerto_storage, 
                                           WORKER_CON_STORAGE, logger_de_comunicacion);
+    payload_t* payload = payload_create(sizeof(id_worker)); 
+    payload_add(payload, &id_worker, sizeof(id_worker));
+    paquete_t* pack = crear_paquete(MANDAR_ID, payload);
 
+    if(enviar_paquete(conexion_storage, pack) != OK){
+        printf("fallo al enviar el paquete a memoria");
+        exit(EXIT_FAILURE);
+    }
+
+    payload_destroy(payload);
+    liberar_paquete(pack);    
     uint32_t tam_pagina = obtener_tam_bloque_storage(conexion_storage);
-    
+    log_info(logger, "TAMAÑO DE BLOQUE ES: %d", tam_pagina);
     conexion_master = conectarse_a_modulo("MASTER", worker_config.ip_master, 
                                          worker_config.puerto_master, 
                                          WORKER_CON_MASTER, logger_de_comunicacion);
@@ -51,9 +61,9 @@ int main(int argc, char* argv[]) {
     memoria = crear_memoria(worker_config.tam_memoria, tam_pagina, worker_config.algoritmo_reemplazo);
 
     id_worker = atoi(argv[2]);
-    payload_t* payload = payload_create(sizeof(id_worker)); 
+    payload = payload_create(sizeof(id_worker)); 
     payload_add(payload, &id_worker, sizeof(id_worker));
-    paquete_t* pack = crear_paquete(MANDAR_ID, payload);
+    pack = crear_paquete(MANDAR_ID, payload);
 
     if(enviar_paquete(conexion_master, pack) != OK){
         printf("fallo al enviar el paquete a memoria");
@@ -69,7 +79,7 @@ int main(int argc, char* argv[]) {
 
 int obtener_tam_bloque_storage(int conexion) {
     // Enviar paquete de handshake
-    payload_t* payload = payload_create(0);
+    payload_t* payload = payload_create(sizeof(TAM_BLOQUE_STORAGE));
     paquete_t* pack = crear_paquete(TAM_BLOQUE_STORAGE, payload);
     if (enviar_paquete(conexion, pack) != OK) {
         log_error(logger, "Error en handshake con Storage");
@@ -77,12 +87,12 @@ int obtener_tam_bloque_storage(int conexion) {
         liberar_paquete(pack);
         exit(EXIT_FAILURE);
     }
-    payload_destroy(payload);
+    payload_destroy(pack->payload);
     liberar_paquete(pack);
 
     // Recibir respuesta con tam_bloque
     paquete_t* resp = recibir_paquete(conexion);
-    if (resp == NULL || resp->cod_op != OP_EXITOSA) {
+    if (resp == NULL) {
         log_error(logger, "Error al recibir tam_bloque de Storage");
         if (resp) {
             payload_destroy(resp->payload);
