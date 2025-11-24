@@ -399,7 +399,9 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
             }
 
             // solicita el bloque a Storage
+            log_info(logger, "Query %d: Solicitando bloque del Storage para WRITE - File: %s - Tag: %s - Pagina: %d", query_id, nombre_archivo, nombre_etiqueta, pagina_actual);
             void* datos_pagina = solicitar_bloque_storage(nombre_archivo, nombre_etiqueta, pagina_actual, query_id);
+            log_info(logger, "se solicito el bloque");
 
             if (datos_pagina == NULL) {
                 log_error(logger, "Query %d: Error al obtener bloque del Storage para WRITE", query_id);
@@ -588,48 +590,51 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
 
 void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint32_t query_id) {
     uint32_t tam_payload =
-          sizeof(uint32_t)
-        + sizeof(uint32_t)                              
-        + sizeof(uint32_t) + strlen(file) + 1 
-        + sizeof(uint32_t) + strlen(tag) + 1; 
+        sizeof(uint32_t)                     // query_id
+        + sizeof(uint32_t) + strlen(file) + 1  // file
+        + sizeof(uint32_t) + strlen(tag) + 1   // tag
+        + sizeof(uint32_t);                    // nro_bloque
 
     payload_t* payload = payload_create(tam_payload);
-
+    log_info(logger, "se creo el payload");
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
     payload_add(payload, &nro_bloque, sizeof(uint32_t));
     
     paquete_t* paquete = crear_paquete(LEER_BLOQUE, payload);
-    
+    log_info(logger, "se creo el paquete");
     if (enviar_paquete(conexion_storage, paquete) != OK) {
         log_error(logger, "Query %d: Error al solicitar bloque a Storage", query_id);
         payload_destroy(payload);
         liberar_paquete(paquete);
         return NULL;
     }
-    
+    log_info(logger, "Query %d: Se envía LEER_BLOQUE %s:%s (bloque %u) a Storage", query_id, file, tag, nro_bloque);
     payload_destroy(payload);
     liberar_paquete(paquete);
     
     // recibir respuesta con el contenido del bloque
     paquete_t* respuesta = recibir_paquete(conexion_storage);
-
+    log_info(logger, "se recibio el paquete");
     if (respuesta == NULL) {
         log_error(logger, "Query %d: No se recibió respuesta de Storage (respuesta NULL)", query_id);
         return NULL;
     }
-
+    
     if (respuesta->cod_op == OP_EXITOSA) {
         uint32_t tam_bloque;
         payload_read(respuesta->payload, &tam_bloque, sizeof(uint32_t));
+        log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         
         void* datos = malloc(tam_bloque);
         payload_read(respuesta->payload, datos, tam_bloque);
+        log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         
         payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
-        
+        log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
+        log_info(logger, "tam bloque: %u datos: %s", tam_bloque, (char*)datos);
         return datos;
     } else if (respuesta->cod_op == FILE_INEXISTENTE) {
         log_error(logger, "Query %d: Storage respondio FILE_INEXISTENTE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);

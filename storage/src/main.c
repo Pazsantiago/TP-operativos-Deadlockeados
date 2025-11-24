@@ -869,19 +869,23 @@ void* atender_workers(void* s){
                 }
                 break;
             case LEER_BLOQUE:
-                void* buffer = malloc(sizeof(block_size));
+                void* buffer = malloc(block_size);
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
                 payload_read(pack->payload, &bloque, sizeof(bloque));
                 usleep(storage_config.retardo_operacion * 1000); 
                 op = leer_bloque(query_id, file, tag, bloque, buffer);
-                tam_payload = sizeof(op) + sizeof(block_size);
-                payload_rta = payload_create(tam_payload);
+                
                 if(op == OP_EXITOSA){
-                    log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag_destino, bloque);
+                    log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque); //TODO: CHEQUEAR NO SE SI ESTA BIEN SACAR TAG_DESTINO y poner TAG
+                    uint32_t tam_bloque = block_size; 
+                    tam_payload = sizeof(uint32_t) + tam_bloque;
+                    payload_rta = payload_create(tam_payload);
+
+                    payload_add(payload_rta, &tam_bloque, sizeof(uint32_t));
+                    payload_add(payload_rta, buffer, tam_bloque);
                 }
-                payload_add(payload_rta, buffer, sizeof(block_size));
                 break; 
             case OP_DELETE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
