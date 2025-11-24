@@ -858,7 +858,7 @@ void* atender_workers(void* s){
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
                 payload_read(pack->payload, &bloque, sizeof(bloque));
-                void* contenido = 0;
+                void* contenido = malloc(block_size);
                 payload_read(pack->payload, contenido, block_size); 
                 usleep(storage_config.retardo_operacion * 1000);
                 op = escribir_bloque(query_id, file, tag, bloque, contenido);
