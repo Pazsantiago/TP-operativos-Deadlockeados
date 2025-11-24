@@ -757,7 +757,9 @@ void* atender_workers(void* s){
     bool atender = true;
     uint32_t op;
     while(atender){
+        log_info(logger, "Esperando paquete de WORKER...");
         paquete_t* pack = recibir_paquete(conexion_con_worker);
+        log_info(logger, "Llego paquete de WORKER...");
 
         if (pack == NULL)
         {

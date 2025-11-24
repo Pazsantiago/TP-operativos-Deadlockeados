@@ -455,7 +455,7 @@ void enviar_query_a_worker(t_worker* worker, t_query* query){
 
     payload_add(payload, &(query->id), sizeof(int));
     payload_add_string(payload, query->path);
-    payload_add(payload, &(query->prioridad), sizeof(int));
+    //payload_add(payload, &(query->prioridad), sizeof(int)); NO HACE FALTA PARA EL WORKER, 
     payload_add(payload, &(query->program_counter), sizeof(uint32_t));
 
     paquete_t* paquete = crear_paquete(MANDAR_QUERY, payload);

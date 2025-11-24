@@ -12,12 +12,12 @@ void atender_master() {
         }
 
         switch(pack->cod_op) {
-            case EJECUTAR_QUERY: {
-                char* path_query = payload_read_string(pack->payload);
+            case MANDAR_QUERY: {
                 uint32_t pc;
-                payload_read(pack->payload, &pc, sizeof(pc));
                 uint32_t query_id;
                 payload_read(pack->payload, &query_id, sizeof(query_id));
+                char* path_query = payload_read_string(pack->payload);
+                payload_read(pack->payload, &pc, sizeof(pc));
                 
                 char ruta_completa[512];
                 snprintf(ruta_completa, sizeof(ruta_completa), "%s/%s", worker_config.path_scripts, path_query);
@@ -36,10 +36,13 @@ void atender_master() {
                 args->pc_inicial = pc;
                 args->query_id = query_id;
                 args->archivo_query = archivo_query;
+                log_info(logger, "avanzo un poco");
 
                 pthread_t thread_query;
                 pthread_create(&thread_query, NULL, ejecutar_query_void, args);
                 pthread_detach(thread_query);
+                log_info(logger, "avanzo mucho poco");
+
                 break;
             }
             case DESALOJAR_QUERY: {  
@@ -95,8 +98,6 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
     while(pc_actual < pc_inicial && fgets(linea, sizeof(linea), archivo) != NULL) {
         pc_actual++;
     }
-    
-    sem_wait(&sem_ejecutar_query); // espera hasta que el Master lo libere
 
     while(fgets(linea, sizeof(linea), archivo) != NULL) {
         linea[strcspn(linea, "\n")] = 0;
@@ -211,6 +212,8 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
         return;
     }
 
+    log_info(logger, "## Query %d: CREATE - Archivo: %s - Etiqueta: %s", query_id, nombre_archivo, nombre_etiqueta);
+
     payload_t* payload = payload_create(0);
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, nombre_archivo);
@@ -226,6 +229,8 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
         free(nombre_etiqueta);
         return;
     }
+
+    log_info(logger, "## Query %d: Se envía CREATE %s:%s a Storage", query_id, nombre_archivo, nombre_etiqueta);
 
     payload_destroy(payload);
     liberar_paquete(paquete);
