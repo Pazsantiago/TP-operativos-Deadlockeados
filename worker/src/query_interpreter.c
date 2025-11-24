@@ -214,7 +214,13 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
 
     log_info(logger, "## Query %d: CREATE - Archivo: %s - Etiqueta: %s", query_id, nombre_archivo, nombre_etiqueta);
 
-    payload_t* payload = payload_create(strlen(nombre_archivo) + 1 + strlen(nombre_etiqueta) + 1 + sizeof(uint32_t));
+    uint32_t tam_payload =
+          sizeof(uint32_t)                              
+        + sizeof(uint32_t) + strlen(nombre_archivo) + 1 
+        + sizeof(uint32_t) + strlen(nombre_etiqueta) + 1; 
+
+    payload_t* payload = payload_create(tam_payload);
+
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, nombre_archivo);
     payload_add_string(payload, nombre_etiqueta);
@@ -284,7 +290,15 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
                     query_id, tamanio, tam_pagina, tamanio);
     }
 
-    payload_t* payload = payload_create(strlen(nombre_archivo) + 1 + strlen(nombre_etiqueta) + 1 + sizeof(uint32_t) + sizeof(int));
+
+    uint32_t tam_payload =
+          sizeof(uint32_t) 
+        + sizeof(int)                             
+        + sizeof(uint32_t) + strlen(nombre_archivo) + 1 
+        + sizeof(uint32_t) + strlen(nombre_etiqueta) + 1; 
+
+    payload_t* payload = payload_create(tam_payload);
+
     payload_add(payload, &query_id, sizeof(uint32_t));         
     payload_add_string(payload, nombre_archivo);               
     payload_add_string(payload, nombre_etiqueta);              
@@ -573,7 +587,14 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
 }
 
 void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint32_t query_id) {
-    payload_t* payload = payload_create(strlen(file) + 1 + strlen(tag) + 1 + sizeof(uint32_t) + sizeof(uint32_t));
+    uint32_t tam_payload =
+          sizeof(uint32_t)
+        + sizeof(uint32_t)                              
+        + sizeof(uint32_t) + strlen(file) + 1 
+        + sizeof(uint32_t) + strlen(tag) + 1; 
+
+    payload_t* payload = payload_create(tam_payload);
+
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
@@ -634,7 +655,15 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
     uint32_t tam_pagina = memoria->tam_pagina;
     void* datos = memoria->memoria + (marco * tam_pagina);
 
-    payload_t* payload = payload_create(strlen(file) + 1 + strlen(tag) + 1 + sizeof(uint32_t) + sizeof(uint32_t) + tam_pagina);
+    uint32_t tam_payload =
+          sizeof(uint32_t)
+        + sizeof(uint32_t)  
+        + tam_pagina                            
+        + sizeof(uint32_t) + strlen(file) + 1 
+        + sizeof(uint32_t) + strlen(tag) + 1; 
+
+    payload_t* payload = payload_create(tam_payload);
+
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
@@ -695,7 +724,15 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
 }
 
 void enviar_lectura_a_master(char* file, char* tag, void* contenido, uint32_t tamanio, uint32_t query_id) {
-    payload_t* payload = payload_create(strlen(file) + 1 + strlen(tag) + 1 + sizeof(uint32_t) + sizeof(uint32_t) + tamanio);
+    uint32_t tam_payload =
+          sizeof(uint32_t)
+        + sizeof(uint32_t)   
+        + tamanio                           
+        + sizeof(uint32_t) + strlen(file) + 1 
+        + sizeof(uint32_t) + strlen(tag) + 1; 
+
+    payload_t* payload = payload_create(tam_payload);
+
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
@@ -730,7 +767,15 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
         return;
     }
 
-    payload_t* payload = payload_create(sizeof(uint32_t) + strlen(nombre_archivo_origen) + 1 + strlen(nombre_etiqueta_origen) + 1 + strlen(nombre_archivo_destino) + 1 + strlen(nombre_etiqueta_destino) + 1);
+    uint32_t tam_payload =
+          sizeof(uint32_t)
+        + sizeof(uint32_t) + strlen(nombre_archivo_origen) + 1
+        + sizeof(uint32_t) + strlen(nombre_etiqueta_origen) + 1
+        + sizeof(uint32_t) + strlen(nombre_archivo_destino) + 1
+        + sizeof(uint32_t) + strlen(nombre_etiqueta_destino) + 1;
+
+    payload_t* payload = payload_create(tam_payload);
+
     payload_add(payload, &query_id, sizeof(uint32_t));                      
     payload_add_string(payload, nombre_archivo_origen);                    
     payload_add_string(payload, nombre_etiqueta_origen);                  
@@ -808,7 +853,14 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
 
     instruccion_flush(file_tag, query_id); // hace un flush antes del commit
 
-    payload_t* payload = payload_create(sizeof(uint32_t) + strlen(nombre_archivo) + 1 + strlen(nombre_etiqueta) + 1);
+
+    uint32_t tam_payload =
+          sizeof(uint32_t)
+        + sizeof(uint32_t) + strlen(nombre_archivo) + 1
+        + sizeof(uint32_t) + strlen(nombre_etiqueta) + 1;
+
+    payload_t* payload = payload_create(tam_payload);
+
     payload_add(payload, &query_id, sizeof(uint32_t));         
     payload_add_string(payload, nombre_archivo);                
     payload_add_string(payload, nombre_etiqueta);               
@@ -904,8 +956,13 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
         log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en DELETE: %s", query_id, file_tag);
         return;
     }
+    uint32_t tam_payload =
+          sizeof(uint32_t)
+        + sizeof(uint32_t) + strlen(nombre_archivo) + 1
+        + sizeof(uint32_t) + strlen(nombre_etiqueta) + 1;
 
-    payload_t* payload = payload_create(sizeof(uint32_t) + strlen(nombre_archivo) + 1 + strlen(nombre_etiqueta) + 1);
+    payload_t* payload = payload_create(tam_payload);
+
     payload_add(payload, &query_id, sizeof(uint32_t));          
     payload_add_string(payload, nombre_archivo);                
     payload_add_string(payload, nombre_etiqueta);               

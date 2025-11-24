@@ -756,6 +756,9 @@ void* atender_workers(void* s){
     t_worker* worker_actual;
     bool atender = true;
     uint32_t op;
+    uint32_t query_id, bloque; 
+    char* file; 
+    char* tag;  
     while(atender){
         log_info(logger, "Esperando paquete de WORKER...");
         log_info(logger, "Conexion con WORKER: %d", conexion_con_worker);
@@ -777,9 +780,6 @@ void* atender_workers(void* s){
         
         switch (pack->cod_op)
         {
-            uint32_t query_id, bloque; 
-            char* file; 
-            char* tag;  
             case MANDAR_ID: 
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
@@ -797,9 +797,16 @@ void* atender_workers(void* s){
             case OP_CREATE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
+                log_info(logger, "Operacion CREATE - Query: %d, File: %s", query_id, file);
                 tag = payload_read_string(pack->payload);
+                
+                log_info(logger, "Operacion CREATE - Query: %d, File: %s, Tag: %s", query_id, file, tag);
+
                 usleep(storage_config.retardo_operacion * 1000);
+                log_info(logger, "Operacion crear file: %d", op);
+
                 op = crear_nuevo_file(file, tag);
+                log_info(logger, "Operacion crear file: %d", op);
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
