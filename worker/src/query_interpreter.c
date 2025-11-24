@@ -59,7 +59,7 @@ void atender_master() {
                 desalojo_pendiente = false; 
                 pthread_mutex_unlock(&mutex_desalojo);
 
-                payload_t* payload = payload_create(0);
+                payload_t* payload = payload_create(sizeof(uint32_t));
                 payload_add(payload, &pc_a_mandar, sizeof(pc_a_mandar));  
                 paquete_t* pack = crear_paquete(DESALOJO_WORKER, payload);
                 enviar_paquete(conexion_master, pack);
@@ -214,7 +214,7 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
 
     log_info(logger, "## Query %d: CREATE - Archivo: %s - Etiqueta: %s", query_id, nombre_archivo, nombre_etiqueta);
 
-    payload_t* payload = payload_create(0);
+    payload_t* payload = payload_create(strlen(nombre_archivo) + 1 + strlen(nombre_etiqueta) + 1 + sizeof(uint32_t));
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, nombre_archivo);
     payload_add_string(payload, nombre_etiqueta);
@@ -229,7 +229,7 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
         free(nombre_etiqueta);
         return;
     }
-
+    log_info(logger, "## Query %d: - Instrucción enviada a Storage, socket %d", query_id, conexion_storage);
     log_info(logger, "## Query %d: Se envía CREATE %s:%s a Storage", query_id, nombre_archivo, nombre_etiqueta);
 
     payload_destroy(payload);
@@ -284,7 +284,7 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
                     query_id, tamanio, tam_pagina, tamanio);
     }
 
-    payload_t* payload = payload_create(0);
+    payload_t* payload = payload_create(strlen(nombre_archivo) + 1 + strlen(nombre_etiqueta) + 1 + sizeof(uint32_t) + sizeof(int));
     payload_add(payload, &query_id, sizeof(uint32_t));         
     payload_add_string(payload, nombre_archivo);               
     payload_add_string(payload, nombre_etiqueta);              
@@ -573,7 +573,7 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
 }
 
 void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint32_t query_id) {
-    payload_t* payload = payload_create(0);
+    payload_t* payload = payload_create(strlen(file) + 1 + strlen(tag) + 1 + sizeof(uint32_t) + sizeof(uint32_t));
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
@@ -633,8 +633,8 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
 void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marco, uint32_t query_id) {
     uint32_t tam_pagina = memoria->tam_pagina;
     void* datos = memoria->memoria + (marco * tam_pagina);
-    
-    payload_t* payload = payload_create(0);
+
+    payload_t* payload = payload_create(strlen(file) + 1 + strlen(tag) + 1 + sizeof(uint32_t) + sizeof(uint32_t) + tam_pagina);
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
@@ -695,7 +695,7 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
 }
 
 void enviar_lectura_a_master(char* file, char* tag, void* contenido, uint32_t tamanio, uint32_t query_id) {
-    payload_t* payload = payload_create(0);
+    payload_t* payload = payload_create(strlen(file) + 1 + strlen(tag) + 1 + sizeof(uint32_t) + sizeof(uint32_t) + tamanio);
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
@@ -730,7 +730,7 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
         return;
     }
 
-    payload_t* payload = payload_create(0);
+    payload_t* payload = payload_create(sizeof(uint32_t) + strlen(nombre_archivo_origen) + 1 + strlen(nombre_etiqueta_origen) + 1 + strlen(nombre_archivo_destino) + 1 + strlen(nombre_etiqueta_destino) + 1);
     payload_add(payload, &query_id, sizeof(uint32_t));                      
     payload_add_string(payload, nombre_archivo_origen);                    
     payload_add_string(payload, nombre_etiqueta_origen);                  
@@ -808,7 +808,7 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
 
     instruccion_flush(file_tag, query_id); // hace un flush antes del commit
 
-    payload_t* payload = payload_create(0);
+    payload_t* payload = payload_create(sizeof(uint32_t) + strlen(nombre_archivo) + 1 + strlen(nombre_etiqueta) + 1);
     payload_add(payload, &query_id, sizeof(uint32_t));         
     payload_add_string(payload, nombre_archivo);                
     payload_add_string(payload, nombre_etiqueta);               
@@ -905,7 +905,7 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
         return;
     }
 
-    payload_t* payload = payload_create(0);
+    payload_t* payload = payload_create(sizeof(uint32_t) + strlen(nombre_archivo) + 1 + strlen(nombre_etiqueta) + 1);
     payload_add(payload, &query_id, sizeof(uint32_t));          
     payload_add_string(payload, nombre_archivo);                
     payload_add_string(payload, nombre_etiqueta);               
@@ -949,8 +949,8 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
 
 void instruccion_end(uint32_t query_id) {
     flush_files_modificados(query_id); //TODO: ver si va aca el flush
-    payload_t* payload = payload_create(0);
-    payload_add(payload, &query_id, sizeof(uint32_t));  
+    payload_t* payload = payload_create(sizeof(uint32_t));
+    payload_add(payload, &query_id, sizeof(uint32_t));
 
     paquete_t* paquete = crear_paquete(OP_END, payload);
     if (enviar_paquete(conexion_master, paquete) != OK) {

@@ -21,6 +21,7 @@ int main(int argc, char* argv[]) {
         fprintf(stderr, "Uso: %s <archivo_config> <id_worker>\n", argv[0]);
         exit(EXIT_FAILURE);
     }
+    id_worker = atoi(argv[2]);
     printf("=== INICIANDO WORKER ===\n");
 
     pthread_mutex_init(&mutex_desalojo, NULL);
@@ -44,6 +45,9 @@ int main(int argc, char* argv[]) {
     payload_add(payload, &id_worker, sizeof(id_worker));
     paquete_t* pack = crear_paquete(MANDAR_ID, payload);
 
+
+    log_info(logger, "socket de storage: %d", conexion_storage);
+    
     if(enviar_paquete(conexion_storage, pack) != OK){
         printf("fallo al enviar el paquete a memoria");
         exit(EXIT_FAILURE);
@@ -60,7 +64,6 @@ int main(int argc, char* argv[]) {
     
     memoria = crear_memoria(worker_config.tam_memoria, tam_pagina, worker_config.algoritmo_reemplazo);
 
-    id_worker = atoi(argv[2]);
     payload = payload_create(sizeof(id_worker)); 
     payload_add(payload, &id_worker, sizeof(id_worker));
     pack = crear_paquete(MANDAR_ID, payload);

@@ -721,7 +721,7 @@ void fs_init(){
 
 
 t_worker* crear_referencia_a_worker(int id, int socket){
-    t_worker* nuevoWorker = malloc(sizeof(nuevoWorker)); 
+    t_worker* nuevoWorker = malloc(sizeof(t_worker)); 
     nuevoWorker->id = id;
     nuevoWorker->conexion_worker = socket;
     list_add(workers_conectados, nuevoWorker);
@@ -758,7 +758,12 @@ void* atender_workers(void* s){
     uint32_t op;
     while(atender){
         log_info(logger, "Esperando paquete de WORKER...");
+        log_info(logger, "Conexion con WORKER: %d", conexion_con_worker);
+        if(worker_actual != NULL){
+            log_info(logger, "Worker actual: %d", worker_actual->id);
+        }
         paquete_t* pack = recibir_paquete(conexion_con_worker);
+        log_info(logger, "Paquete recibido de WORKER cod_op: %d", pack->cod_op);
         log_info(logger, "Llego paquete de WORKER...");
 
         if (pack == NULL)
@@ -787,6 +792,7 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op) + sizeof(uint32_t);
                 payload_rta = payload_create(tam_payload);
                 payload_add(payload_rta, &block_size, sizeof(block_size));
+                        log_info(logger, "worker actual: %d", worker_actual->id);
                 break;
             case OP_CREATE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
