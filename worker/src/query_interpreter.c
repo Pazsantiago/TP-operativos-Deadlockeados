@@ -117,6 +117,8 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
             return; 
         }
         pthread_mutex_unlock(&mutex_desalojo);
+
+        if()
         
         pc_actual++;
         usleep(worker_config.retardo_memoria * 1000);
@@ -256,7 +258,8 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
             break;
 
         case FILE_PREEXISTENTE:
-            log_error(logger, "Query %d: CREATE falló: FILE_PREEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+            log_info(logger, "Query %d: CREATE falló: FILE_PREEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+            enviar_error_query_master(query_id, FILE_PREEXISTENTE);
             break;
 
         default:
@@ -335,18 +338,20 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
             break;
 
         case FILE_INEXISTENTE:
-            log_error(logger, "Query %d: TRUNCATE falló: FILE_INEXISTENTE para %s:%s",
+            log_info(logger, "Query %d: TRUNCATE falló: FILE_INEXISTENTE para %s:%s",
                       query_id, nombre_archivo, nombre_etiqueta);
+            enviar_error_query_master(query_id, FILE_INEXISTENTE);
             break;
 
         case ESCRITURA_NO_PERMITIDA:
-            log_error(logger, "Query %d: TRUNCATE falló: ESCRITURA_NO_PERMITIDA para %s:%s "
+            log_info(logger, "Query %d: TRUNCATE falló: ESCRITURA_NO_PERMITIDA para %s:%s "
                               "(estado = COMMITED)",
                       query_id, nombre_archivo, nombre_etiqueta);
+            enviar_error_query_master(query_id, ESCRITURA_NO_PERMITIDA);
             break;
 
         default:
-            log_error(logger, "Query %d: TRUNCATE falló para %s:%s - Código desconocido: %d",
+            log_info(logger, "Query %d: TRUNCATE falló para %s:%s - Código desconocido: %d",
                       query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
             break;
     }
@@ -637,15 +642,17 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         log_info(logger, "tam bloque: %u datos: %s", tam_bloque, (char*)datos);
         return datos;
     } else if (respuesta->cod_op == FILE_INEXISTENTE) {
-        log_error(logger, "Query %d: Storage respondio FILE_INEXISTENTE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
+        log_info(logger, "Query %d: Storage respondio FILE_INEXISTENTE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
 
         if (respuesta->payload) payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
+        enviar_error_query_master(query_id, FILE_INEXISTENTE);
         return NULL;
     } else if (respuesta->cod_op == LECTURA_FUERA_DE_LIMITE) {
-        log_error(logger, "Query %d: Storage respondio LECTURA_FUERA_DE_LIMITE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
+        log_info(logger, "Query %d: Storage respondio LECTURA_FUERA_DE_LIMITE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         if (respuesta->payload) payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
+        enviar_error_query_master(query_id, LECTURA_FUERA_DE_LIMITE);
         return NULL;
     } else {
         log_error(logger, "Query %d: Storage respondio cod_op desconocido %d para %s:%s (bloque %u)", query_id, respuesta->cod_op, file, tag, nro_bloque);
@@ -697,23 +704,27 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
             break;
 
         case FILE_INEXISTENTE:
-            log_error(logger, "Query %d: Storage respondió FILE_INEXISTENTE al intentar flush %s:%s (bloque %u)",
+            log_info(logger, "Query %d: Storage respondió FILE_INEXISTENTE al intentar flush %s:%s (bloque %u)",
                       query_id, file, tag, nro_bloque);
+            enviar_error_query_master(query_id, FILE_INEXISTENTE);
             break;
 
         case ESCRITURA_NO_PERMITIDA:
-            log_error(logger, "Query %d: Storage respondió ESCRITURA_NO_PERMITIDA para %s:%s (bloque %u)",
+            log_info(logger, "Query %d: Storage respondió ESCRITURA_NO_PERMITIDA para %s:%s (bloque %u)",
                       query_id, file, tag, nro_bloque);
+            enviar_error_query_master(query_id, ESCRITURA_NO_PERMITIDA);
             break;
 
         case ESCRITURA_FUERA_DE_LIMITE:
-            log_error(logger, "Query %d: Storage respondió ESCRITURA_FUERA_DE_LIMITE para %s:%s (bloque %u)",
+            log_info(logger, "Query %d: Storage respondió ESCRITURA_FUERA_DE_LIMITE para %s:%s (bloque %u)",
                       query_id, file, tag, nro_bloque);
+            enviar_error_query_master(query_id, ESCRITURA_FUERA_DE_LIMITE);
             break;
 
         case ESPACIO_INSUFICIENTE:
-            log_error(logger, "Query %d: Storage respondió ESPACIO_INSUFICIENTE al intentar flush %s:%s (bloque %u)",
+            log_info(logger, "Query %d: Storage respondió ESPACIO_INSUFICIENTE al intentar flush %s:%s (bloque %u)",
                       query_id, file, tag, nro_bloque);
+            enviar_error_query_master(query_id, ESPACIO_INSUFICIENTE);
             break;
 
         default:
@@ -819,13 +830,15 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
             break;
 
         case FILE_PREEXISTENTE:
-            log_error(logger, "Query %d: TAG falló: FILE_PREEXISTENTE para destino %s:%s",
+            log_info(logger, "Query %d: TAG falló: FILE_PREEXISTENTE para destino %s:%s",
                       query_id, nombre_archivo_destino, nombre_etiqueta_destino);
+            enviar_error_query_master(query_id, FILE_PREEXISTENTE);
             break;
 
         case FILE_INEXISTENTE:
-            log_error(logger, "Query %d: TAG falló: FILE_INEXISTENTE (origen %s:%s)",
+            log_info(logger, "Query %d: TAG falló: FILE_INEXISTENTE (origen %s:%s)",
                       query_id, nombre_archivo_origen, nombre_etiqueta_origen);
+            enviar_error_query_master(query_id, FILE_INEXISTENTE);
             break;
 
         default:
@@ -896,9 +909,11 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
         log_info(logger, "## Query %d: - Instrucción realizada: COMMIT", query_id);
         log_info(logger, "## %d - Commit realizado %s:%s", query_id, nombre_archivo, nombre_etiqueta);
     } else if (respuesta->cod_op == FILE_INEXISTENTE) {
-        log_error(logger, "Query %d: COMMIT falló - FILE_INEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        log_info(logger, "Query %d: COMMIT falló - FILE_INEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        enviar_error_query_master(query_id, FILE_INEXISTENTE);
     } else if (respuesta->cod_op == ESCRITURA_NO_PERMITIDA) {
-        log_error(logger, "Query %d: COMMIT falló - ESCRITURA_NO_PERMITIDA para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        log_info(logger, "Query %d: COMMIT falló - ESCRITURA_NO_PERMITIDA para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        enviar_error_query_master(query_id, ESCRITURA_NO_PERMITIDA);
     } else {
         log_error(logger, "Query %d: COMMIT falló para %s:%s - Código desconocido: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
@@ -997,7 +1012,8 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
         log_info(logger, "## Query %d: - Instrucción realizada: DELETE", query_id);
         log_info(logger, "## %d - File eliminado %s:%s", query_id, nombre_archivo, nombre_etiqueta);
     } else if (respuesta->cod_op == FILE_INEXISTENTE) {
-        log_error(logger, "Query %d: DELETE falló - FILE_INEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        log_info(logger, "Query %d: DELETE falló - FILE_INEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        enviar_error_query_master(query_id, FILE_INEXISTENTE);
     } else {
         log_error(logger, "Query %d: DELETE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
@@ -1068,3 +1084,19 @@ void flush_files_modificados(uint32_t query_id) {
         }
     }
 }
+
+void enviar_error_query_master(uint32_t query_id, uint32_t codigo_error) {
+    uint32_t tam_payload = sizeof(uint32_t);
+
+    payload_t* payload = payload_create(tam_payload);
+    payload_add(payload, &query_id, sizeof(uint32_t));
+
+    paquete_t* paquete = crear_paquete(codigo_error, payload);
+    if (enviar_paquete(conexion_master, paquete) != OK) {
+        log_error(logger, "Query %d: Error al enviar el codigo de error a Master", query_id);
+    }
+
+    payload_destroy(payload);
+    liberar_paquete(paquete);
+}
+

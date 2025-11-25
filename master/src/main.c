@@ -305,6 +305,7 @@ void* atender_worker(void* s){
                 free(contenido);
                 break;
             }
+            
         }
         
         
@@ -733,9 +734,10 @@ void notificar_desconexion_a_qc(t_query* q){
     t_qc* qc_destino = buscar_qc_asociado(q);
 
     if (qc_destino != NULL){
-        payload_t* payload = payload_create(sizeof(int));
+        payload_t* payload = payload_create(sizeof(int)+sizeof(int));
         payload_add(payload, &(q->id), sizeof(int));
-        paquete_t* paquete = crear_paquete(FINALIZAR_QUERY_CON_ERROR, payload); //QC tendría que recibir y loguear esto
+        payload_add(payload, &(q->), sizeof(int)); //TODO: REVISAR
+        paquete_t* paquete = crear_paquete(FINALIZACION_QUERY, payload); //QC tendría que recibir y loguear esto
         enviar_paquete(qc_destino->conexion_qc, paquete);
 
         log_info(logger, "\n## Notificada finalizacion con error de Query %d al QC %d", q->id, qc_destino->id);

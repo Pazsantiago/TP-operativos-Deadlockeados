@@ -47,4 +47,11 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
 void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint32_t query_id);
 void enviar_lectura_a_master(char* file, char* tag, void* contenido, uint32_t tamanio, uint32_t query_id);
 
+void enviar_error_master_file_preexistente(uint32_t query_id);
+void enviar_error_master_file_inexistente(uint32_t query_id);
+void enviar_error_master_escritura_no_permitida(uint32_t query_id);
+void enviar_error_master_lectura_fuera_de_limite(uint32_t query_id);
+void enviar_error_master_escritura_fuera_de_limite(uint32_t query_id);
+void enviar_error_master_espacio_insuficiente(uint32_t query_id);
+
 #endif
