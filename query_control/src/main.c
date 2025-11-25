@@ -29,6 +29,9 @@ char* enum_a_string(int op) {
         case ESCRITURA_FUERA_DE_LIMITE:
             return "ESCRITURA_FUERA_DE_LIMITE";
 
+        case DESCONEXION_WORKER:
+            return "DESCONEXION_WORKER";
+
         default:
             return "ERROR_DESCONOCIDO";
     }

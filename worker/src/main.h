@@ -28,11 +28,15 @@ extern uint32_t pc;
 
 extern sem_t sem_ejecutar_query;
 extern pthread_mutex_t mutex_desalojo;
+extern pthread_mutex_t mutex_resultado_operacion;
+
 extern bool desalojo_pendiente;
 extern uint32_t pc_desalojo;
 extern uint32_t query_id_actual;
 
 extern t_memoria_interna* memoria;
+
+extern uint32_t resultado_operacion;
 
 void load_worker_config(char* path);
 void liberar_worker();

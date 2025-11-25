@@ -16,10 +16,14 @@ extern int conexion_storage;
 
 extern sem_t sem_ejecutar_query;
 extern pthread_mutex_t mutex_desalojo;
+extern pthread_mutex_t mutex_resultado_operacion;
+
 extern sem_t sem_desalojo;
 extern bool desalojo_pendiente;
 extern uint32_t pc_desalojo;
 extern uint32_t query_id_actual;
+
+extern uint32_t resultado_operacion;
 
 void atender_master();
 void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id);
@@ -47,11 +51,6 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
 void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint32_t query_id);
 void enviar_lectura_a_master(char* file, char* tag, void* contenido, uint32_t tamanio, uint32_t query_id);
 
-void enviar_error_master_file_preexistente(uint32_t query_id);
-void enviar_error_master_file_inexistente(uint32_t query_id);
-void enviar_error_master_escritura_no_permitida(uint32_t query_id);
-void enviar_error_master_lectura_fuera_de_limite(uint32_t query_id);
-void enviar_error_master_escritura_fuera_de_limite(uint32_t query_id);
-void enviar_error_master_espacio_insuficiente(uint32_t query_id);
+void enviar_error_query_master(uint32_t query_id, uint32_t codigo_error);
 
 #endif

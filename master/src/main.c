@@ -305,7 +305,57 @@ void* atender_worker(void* s){
                 free(contenido);
                 break;
             }
-            
+            case FINALIZAR_QUERY_CON_ERROR:
+            {
+                int id_query;
+                payload_read(pack->payload, &id_query, sizeof(int));
+                uint32_t codigo_error;
+                payload_read(pack->payload, &codigo_error, sizeof(uint32_t));
+
+                pthread_mutex_lock(&mutex_queries);
+                t_query* q_asociada = buscar_query_por_id(id_query);
+                t_qc* qc_destino = NULL;
+                if (q_asociada != NULL) {
+                    qc_destino = buscar_qc_asociado(q_asociada);
+                }
+                pthread_mutex_unlock(&mutex_queries);
+
+                // se le envía el error recibido por el worker al qc asociado
+                if (qc_destino != NULL){ 
+
+                    reenviar_error_a_qc(qc_destino, codigo_error);
+                    log_info(logger, "\n## Se envía un mensaje de error de la Query %d en el Worker %d al Query Control %d",
+                                    id_query,
+                                    worker_actual->id,
+                                    qc_destino->id); // la parte del qc no está en el log obligatorio pero supongo que es útil agregarlo
+
+                }
+                break;
+            }
+            case OP_END:
+            {
+                int id_query;
+                payload_read(pack->payload, &id_query, sizeof(int));
+
+                pthread_mutex_lock(&mutex_queries);
+                t_query* q_asociada = buscar_query_por_id(id_query);
+                t_qc* qc_destino = NULL;
+                if (q_asociada != NULL) {
+                    qc_destino = buscar_qc_asociado(q_asociada);
+                }
+                pthread_mutex_unlock(&mutex_queries);
+
+                if (qc_destino != NULL){ 
+
+                    enviar_finalizacion_a_qc(qc_destino);
+                    log_info(logger, "\n## Se envía un mensaje de finalización de la Query %d en el Worker %d al Query Control %d",
+                                    id_query,
+                                    worker_actual->id,
+                                    qc_destino->id); // la parte del qc no está en el log obligatorio pero supongo que es útil agregarlo
+
+                }
+                break;
+            }
         }
         
         
@@ -734,18 +784,19 @@ void notificar_desconexion_a_qc(t_query* q){
     t_qc* qc_destino = buscar_qc_asociado(q);
 
     if (qc_destino != NULL){
-        payload_t* payload = payload_create(sizeof(int)+sizeof(int));
-        payload_add(payload, &(q->id), sizeof(int));
-        payload_add(payload, &(q->), sizeof(int)); //TODO: REVISAR
+        payload_t* payload = payload_create(sizeof(uint32_t));
+        uint32_t motivo_desconexion = DESCONEXION_WORKER;
+        payload_add(payload, &motivo_desconexion, sizeof(uint32_t));
         paquete_t* paquete = crear_paquete(FINALIZACION_QUERY, payload); //QC tendría que recibir y loguear esto
         enviar_paquete(qc_destino->conexion_qc, paquete);
 
-        log_info(logger, "\n## Notificada finalizacion con error de Query %d al QC %d", q->id, qc_destino->id);
+        log_info(logger, "\n## Notificada finalizacion con error de DESCONEXION WORKER de Query %d al QC %d", q->id, qc_destino->id);
 
         payload_destroy(payload);
         liberar_paquete(paquete);
     }
 }
+
 
 t_qc* buscar_qc_asociado(t_query* q){
 
@@ -778,6 +829,37 @@ void reenviar_lectura_a_qc(t_qc* qc_destino, uint32_t query_id, char* file,char*
     payload_add(payload, contenido, tamanio);
 
     paquete_t* paquete = crear_paquete(RESULTADO_LECTURA, payload);
+
+    enviar_paquete(qc_destino->conexion_qc, paquete);
+
+    payload_destroy(payload);
+    liberar_paquete(paquete);
+}
+
+void reenviar_error_a_qc(t_qc* qc_destino, uint32_t codigo_error){
+    uint32_t tam_payload = sizeof(uint32_t);                                                                            
+
+    payload_t* payload = payload_create(tam_payload);
+
+    payload_add(payload, &codigo_error, sizeof(uint32_t));
+
+    paquete_t* paquete = crear_paquete(FINALIZACION_QUERY, payload);
+
+    enviar_paquete(qc_destino->conexion_qc, paquete);
+
+    payload_destroy(payload);
+    liberar_paquete(paquete);
+}
+
+void enviar_finalizacion_a_qc(t_qc* qc_destino){
+    uint32_t tam_payload = sizeof(uint32_t);                                                                            
+
+    payload_t* payload = payload_create(tam_payload);
+
+    uint32_t codigo_finalizacion = OP_EXITOSA; //código de finalización exitoso
+    payload_add(payload, &codigo_finalizacion, sizeof(uint32_t));
+
+    paquete_t* paquete = crear_paquete(FINALIZACION_QUERY, payload);
 
     enviar_paquete(qc_destino->conexion_qc, paquete);
 

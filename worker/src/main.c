@@ -10,11 +10,14 @@ uint32_t pc;
 
 sem_t sem_ejecutar_query;
 pthread_mutex_t mutex_desalojo;
+pthread_mutex_t mutex_resultado_operacion;
 bool desalojo_pendiente = false;
 uint32_t pc_desalojo = 0;
 uint32_t query_id_actual = 0;
 
 t_memoria_interna* memoria = NULL;
+
+uint32_t resultado_operacion;
 
 int main(int argc, char* argv[]) {
     if(argc < 3) {
@@ -25,6 +28,7 @@ int main(int argc, char* argv[]) {
     printf("=== INICIANDO WORKER ===\n");
 
     pthread_mutex_init(&mutex_desalojo, NULL);
+    pthread_mutex_init(&mutex_resultado_operacion, NULL);
     sem_init(&sem_ejecutar_query, 0, 0);
 
     load_worker_config("worker.config");

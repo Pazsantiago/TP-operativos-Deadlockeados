@@ -72,5 +72,6 @@ t_query* buscar_query_por_id(int id);
 void notificar_desconexion_a_qc(t_query* q);
 t_qc* buscar_qc_asociado(t_query* q);
 void reenviar_lectura_a_qc(t_qc* qc_destino, uint32_t query_id, char* file,char* tag, void* contenido, uint32_t tamanio);
-
+void reenviar_error_a_qc(t_qc* qc_destino, uint32_t codigo_error);
+void enviar_finalizacion_a_qc(t_qc* qc_destino);
 #endif

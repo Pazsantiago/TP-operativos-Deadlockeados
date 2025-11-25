@@ -52,11 +52,7 @@ void atender_master() {
                 pthread_mutex_lock(&mutex_desalojo);
                 desalojo_pendiente = true;
                 query_id_actual = query_id;
-                pthread_mutex_unlock(&mutex_desalojo);
-
-                pthread_mutex_lock(&mutex_desalojo);
                 uint32_t pc_a_mandar = pc_desalojo;
-                desalojo_pendiente = false; 
                 pthread_mutex_unlock(&mutex_desalojo);
 
                 payload_t* payload = payload_create(sizeof(uint32_t));
@@ -99,6 +95,10 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
         pc_actual++;
     }
 
+    pthread_mutex_lock(&mutex_resultado_operacion);
+    resultado_operacion = OP_EXITOSA;
+    pthread_mutex_unlock(&mutex_resultado_operacion);
+
     while(fgets(linea, sizeof(linea), archivo) != NULL) {
         linea[strcspn(linea, "\n")] = 0;
         
@@ -107,7 +107,16 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
         ejecutar_instruccion(linea, query_id);
         
         log_info(logger, "## Query %d: - Instrucción realizada: %s", query_id, linea);
-        
+
+        pthread_mutex_lock(&mutex_resultado_operacion);
+        if(resultado_operacion != OP_EXITOSA) {
+            log_info(logger, "## Query %d: TERMINA - Debido a error en instrucción", query_id);
+            resultado_operacion = 0; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
+            return;
+        }
+        pthread_mutex_unlock(&mutex_resultado_operacion);
+
         // chequea si hay desalojo pendiente despues de cada instrucción
         pthread_mutex_lock(&mutex_desalojo);
         if (desalojo_pendiente && query_id_actual == query_id) {
@@ -117,8 +126,6 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
             return; 
         }
         pthread_mutex_unlock(&mutex_desalojo);
-
-        if()
         
         pc_actual++;
         usleep(worker_config.retardo_memoria * 1000);
@@ -255,11 +262,17 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
         case OP_EXITOSA:
             log_info(logger, "## Query %d: - Instrucción realizada: CREATE", query_id);
             log_info(logger, "Query %d: CREATE exitoso para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = OP_EXITOSA; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case FILE_PREEXISTENTE:
             log_info(logger, "Query %d: CREATE falló: FILE_PREEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
             enviar_error_query_master(query_id, FILE_PREEXISTENTE);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = FILE_PREEXISTENTE; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         default:
@@ -335,12 +348,18 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
             log_info(logger, "## Query %d: - Instrucción realizada: TRUNCATE", query_id);
             log_info(logger, "Query %d: TRUNCATE exitoso para %s:%s - Nuevo tamaño: %d",
                      query_id, nombre_archivo, nombre_etiqueta, tamanio);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = OP_EXITOSA; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case FILE_INEXISTENTE:
             log_info(logger, "Query %d: TRUNCATE falló: FILE_INEXISTENTE para %s:%s",
                       query_id, nombre_archivo, nombre_etiqueta);
             enviar_error_query_master(query_id, FILE_INEXISTENTE);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = FILE_INEXISTENTE; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case ESCRITURA_NO_PERMITIDA:
@@ -348,6 +367,9 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
                               "(estado = COMMITED)",
                       query_id, nombre_archivo, nombre_etiqueta);
             enviar_error_query_master(query_id, ESCRITURA_NO_PERMITIDA);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = ESCRITURA_NO_PERMITIDA; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         default:
@@ -640,6 +662,9 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         liberar_paquete(respuesta);
         log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         log_info(logger, "tam bloque: %u datos: %s", tam_bloque, (char*)datos);
+        pthread_mutex_lock(&mutex_resultado_operacion); 
+        resultado_operacion = OP_EXITOSA; 
+        pthread_mutex_unlock(&mutex_resultado_operacion);
         return datos;
     } else if (respuesta->cod_op == FILE_INEXISTENTE) {
         log_info(logger, "Query %d: Storage respondio FILE_INEXISTENTE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
@@ -647,12 +672,18 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         if (respuesta->payload) payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
         enviar_error_query_master(query_id, FILE_INEXISTENTE);
+        pthread_mutex_lock(&mutex_resultado_operacion); 
+        resultado_operacion = FILE_INEXISTENTE; 
+        pthread_mutex_unlock(&mutex_resultado_operacion);
         return NULL;
     } else if (respuesta->cod_op == LECTURA_FUERA_DE_LIMITE) {
         log_info(logger, "Query %d: Storage respondio LECTURA_FUERA_DE_LIMITE para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         if (respuesta->payload) payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
         enviar_error_query_master(query_id, LECTURA_FUERA_DE_LIMITE);
+        pthread_mutex_lock(&mutex_resultado_operacion); 
+        resultado_operacion = LECTURA_FUERA_DE_LIMITE; 
+        pthread_mutex_unlock(&mutex_resultado_operacion);
         return NULL;
     } else {
         log_error(logger, "Query %d: Storage respondio cod_op desconocido %d para %s:%s (bloque %u)", query_id, respuesta->cod_op, file, tag, nro_bloque);
@@ -701,30 +732,45 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
         case OP_EXITOSA:
             log_info(logger, "Query %d: Flush exitoso - File: %s - Tag: %s - Bloque: %u - Marco: %d",
                      query_id, file, tag, nro_bloque, marco);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = OP_EXITOSA; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case FILE_INEXISTENTE:
             log_info(logger, "Query %d: Storage respondió FILE_INEXISTENTE al intentar flush %s:%s (bloque %u)",
                       query_id, file, tag, nro_bloque);
             enviar_error_query_master(query_id, FILE_INEXISTENTE);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = FILE_INEXISTENTE; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case ESCRITURA_NO_PERMITIDA:
             log_info(logger, "Query %d: Storage respondió ESCRITURA_NO_PERMITIDA para %s:%s (bloque %u)",
                       query_id, file, tag, nro_bloque);
             enviar_error_query_master(query_id, ESCRITURA_NO_PERMITIDA);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = ESCRITURA_NO_PERMITIDA; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case ESCRITURA_FUERA_DE_LIMITE:
             log_info(logger, "Query %d: Storage respondió ESCRITURA_FUERA_DE_LIMITE para %s:%s (bloque %u)",
                       query_id, file, tag, nro_bloque);
             enviar_error_query_master(query_id, ESCRITURA_FUERA_DE_LIMITE);
+            pthread_mutex_lock(&mutex_resultado_operacion);
+            resultado_operacion = ESCRITURA_FUERA_DE_LIMITE;
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case ESPACIO_INSUFICIENTE:
             log_info(logger, "Query %d: Storage respondió ESPACIO_INSUFICIENTE al intentar flush %s:%s (bloque %u)",
                       query_id, file, tag, nro_bloque);
             enviar_error_query_master(query_id, ESPACIO_INSUFICIENTE);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = ESPACIO_INSUFICIENTE; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         default:
@@ -827,18 +873,27 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
         case OP_EXITOSA:
             log_info(logger, "## Query %d: - Instrucción realizada: TAG", query_id);
             log_info(logger, "## %d - Tag creado %s:%s", query_id, nombre_archivo_destino, nombre_etiqueta_destino);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = OP_EXITOSA; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case FILE_PREEXISTENTE:
             log_info(logger, "Query %d: TAG falló: FILE_PREEXISTENTE para destino %s:%s",
                       query_id, nombre_archivo_destino, nombre_etiqueta_destino);
             enviar_error_query_master(query_id, FILE_PREEXISTENTE);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = FILE_PREEXISTENTE; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         case FILE_INEXISTENTE:
             log_info(logger, "Query %d: TAG falló: FILE_INEXISTENTE (origen %s:%s)",
                       query_id, nombre_archivo_origen, nombre_etiqueta_origen);
             enviar_error_query_master(query_id, FILE_INEXISTENTE);
+            pthread_mutex_lock(&mutex_resultado_operacion); 
+            resultado_operacion = FILE_INEXISTENTE; 
+            pthread_mutex_unlock(&mutex_resultado_operacion);
             break;
 
         default:
@@ -908,12 +963,24 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
     if (respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: COMMIT", query_id);
         log_info(logger, "## %d - Commit realizado %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        pthread_mutex_lock(&mutex_resultado_operacion);
+        resultado_operacion = OP_EXITOSA;
+        pthread_mutex_unlock(&mutex_resultado_operacion);
+
     } else if (respuesta->cod_op == FILE_INEXISTENTE) {
         log_info(logger, "Query %d: COMMIT falló - FILE_INEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
         enviar_error_query_master(query_id, FILE_INEXISTENTE);
+        pthread_mutex_lock(&mutex_resultado_operacion);
+        resultado_operacion = FILE_INEXISTENTE;
+        pthread_mutex_unlock(&mutex_resultado_operacion);
+
     } else if (respuesta->cod_op == ESCRITURA_NO_PERMITIDA) {
         log_info(logger, "Query %d: COMMIT falló - ESCRITURA_NO_PERMITIDA para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
         enviar_error_query_master(query_id, ESCRITURA_NO_PERMITIDA);
+        pthread_mutex_lock(&mutex_resultado_operacion);
+        resultado_operacion = ESCRITURA_NO_PERMITIDA;
+        pthread_mutex_unlock(&mutex_resultado_operacion);
+
     } else {
         log_error(logger, "Query %d: COMMIT falló para %s:%s - Código desconocido: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
@@ -1011,9 +1078,17 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
     if (respuesta->cod_op == OP_EXITOSA) {
         log_info(logger, "## Query %d: - Instrucción realizada: DELETE", query_id);
         log_info(logger, "## %d - File eliminado %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        pthread_mutex_lock(&mutex_resultado_operacion);
+        resultado_operacion = OP_EXITOSA;
+        pthread_mutex_unlock(&mutex_resultado_operacion);
+
     } else if (respuesta->cod_op == FILE_INEXISTENTE) {
         log_info(logger, "Query %d: DELETE falló - FILE_INEXISTENTE para %s:%s", query_id, nombre_archivo, nombre_etiqueta);
         enviar_error_query_master(query_id, FILE_INEXISTENTE);
+        pthread_mutex_lock(&mutex_resultado_operacion);
+        resultado_operacion = FILE_INEXISTENTE;
+        pthread_mutex_unlock(&mutex_resultado_operacion);
+
     } else {
         log_error(logger, "Query %d: DELETE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
     }
@@ -1090,8 +1165,9 @@ void enviar_error_query_master(uint32_t query_id, uint32_t codigo_error) {
 
     payload_t* payload = payload_create(tam_payload);
     payload_add(payload, &query_id, sizeof(uint32_t));
+    payload_add(payload, &codigo_error, sizeof(uint32_t));
 
-    paquete_t* paquete = crear_paquete(codigo_error, payload);
+    paquete_t* paquete = crear_paquete(FINALIZAR_QUERY_CON_ERROR, payload);
     if (enviar_paquete(conexion_master, paquete) != OK) {
         log_error(logger, "Query %d: Error al enviar el codigo de error a Master", query_id);
     }
