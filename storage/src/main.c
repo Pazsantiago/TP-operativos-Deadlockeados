@@ -323,69 +323,119 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
     return OP_EXITOSA;
 }
 
-int tag_de_file(uint32_t query_id, char* file, char* tag_origen, char* file_destino, char* tag_destino){ 
-    char* destino = string_from_format("%s/%s/%s", files_path, file_destino, tag_destino);
-    if(ya_existe_el_dir(destino)){
-        free(destino);
+int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
+                char* file_destino, char* tag_destino)
+{
+    // ------------------- RUTAS CORRECTAS -----------------------
+    // ruta del TAG origen
+    char* origen_tag = string_from_format("%s/%s/%s", files_path, file, tag_origen);
+    // logical blocks del origen
+    char* origen_lb = string_from_format("%s/logical_blocks", origen_tag);
+
+    // destino TAG
+    char* destino_tag = string_from_format("%s/%s/%s", files_path, file_destino, tag_destino);
+    char* destino_dir_file = string_from_format("%s/%s", files_path, file_destino);
+
+    // metadata origen
+    char* meta_origen = string_from_format("%s/metadata.config", origen_tag);
+
+    log_info(logger, "##<%d> - Creando tag <%s:%s> desde <%s:%s>",
+             query_id, file_destino, tag_destino, file, tag_origen);
+
+    // ------------------- VALIDACIONES --------------------------
+    if (ya_existe_el_dir(destino_tag)) {
+        free(origen_tag); free(origen_lb); free(destino_tag);
+        free(destino_dir_file); free(meta_origen);
         return FILE_PREEXISTENTE;
     }
-    char* path_file_destino = string_from_format("%s/%s", files_path, file_destino);
-    if(!ya_existe_el_dir(path_file_destino)){
-        mkdir(path_file_destino, 0777);
-    }
-    char* path_destino = string_from_format("%s/%s/%s", files_path, file_destino, tag_destino);
-    char* origen = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag_origen);
-    char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag_origen);
-    t_config* meta_config = iniciar_config(meta);
-    int tamanio = config_get_int_value(meta_config, "TAMAÑO");
-    config_destroy(meta_config);
-    if(!ya_existe_el_dir(origen)){
-        free(origen);
-        free(destino);
-        free(path_file_destino);
+
+    if (!ya_existe_el_dir(origen_tag)) {
+        free(origen_tag); free(origen_lb); free(destino_tag);
+        free(destino_dir_file); free(meta_origen);
         return FILE_INEXISTENTE;
     }
-    char* fs = string_from_format("%s:%s", file, tag_origen);
-    pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
+
+    // crear directorio del file destino si no existe
+    if (!ya_existe_el_dir(destino_dir_file))
+        mkdir(destino_dir_file, 0777);
+
+    // leer metadata origen
+    t_config* meta_config_origen = iniciar_config(meta_origen);
+    int tamanio = config_get_int_value(meta_config_origen, "TAMAÑO");
+    config_destroy(meta_config_origen);
+
+    // ------------------ MUTEX DEL FILE ORIGEN ------------------
+    char* fs_key_origen = string_from_format("%s:%s", file, tag_origen);
+    pthread_mutex_t* mutex_fs = dictionary_get(mutex_por_fs, fs_key_origen);
     pthread_mutex_lock(mutex_fs);
-    t_list* bloques = obtener_bloques_de(origen);
-    mkdir(destino, 0777);
-    meta = string_from_format("%s/metadata.config", destino);
-    FILE* config = fopen(meta, "w");
-    fclose(config);
-    destino = string_from_format("%s/logical_blocks", destino);
-    mkdir(destino, 0777);
-    meta_config = iniciar_config(meta);
-    
-    for(int i = 0; i < list_size(bloques); i++){
-        int bloque_actual = *(int*)list_get(bloques, i);
-        // char* logico_origen = string_from_format("%s/%06d.dat", origen, bloque_actual);
-        char* logico_destino = string_from_format("%s/%06d.dat", destino, bloque_actual);
-        int bloque_fisico = *(int*)list_get(bloques, i);
-        char* bl_fisico = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
-        // char* bl_fisico = obtener_path_bloque_fisico_asociado(logico_origen, &bloque_fisico);
-        crear_hardlink(query_id, file, tag_destino, logico_destino, bl_fisico); 
-        actualizar_referencias_bloque_fisico(query_id, bl_fisico, bloque_fisico);
+    free(fs_key_origen);
+
+    // obtener bloques del origen (ACÁ antes rompía)
+    t_list* bloques = obtener_bloques_de(origen_tag);
+
+    // ----------------------- CREAR DESTINO ---------------------
+    mkdir(destino_tag, 0777);
+
+    char* meta_destino = string_from_format("%s/metadata.config", destino_tag);
+    FILE* meta_file = fopen(meta_destino, "w");
+    fclose(meta_file);
+
+    // logical_blocks destino
+    char* destino_lb = string_from_format("%s/logical_blocks", destino_tag);
+    mkdir(destino_lb, 0777);
+
+    // metadata destino
+    t_config* meta_config_dest = iniciar_config(meta_destino);
+
+    // ----------------- COPIA DE HARDLINKS -----------------------
+    for (int i = 0; i < list_size(bloques); i++) {
+
+        int bloque_logico = *(int*)list_get(bloques, i);
+        int bloque_fisico = bloque_logico; // mismo índice
+
+        char* logico_dest = string_from_format("%s/%06d.dat", destino_lb, bloque_logico);
+        char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
+
+        crear_hardlink(query_id, file_destino, tag_destino, logico_dest, fisico_path);
+        actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
+
+        free(logico_dest);
+        free(fisico_path);
     }
-    
-    config_set_value(meta_config, "TAMAÑO", string_itoa(tamanio));
-    config_set_value(meta_config, "ESTADO", "WORK_IN_PROGRESS");
-    config_save(meta_config);
-    config_destroy(meta_config);
-    pthread_mutex_t* new_mutex_fs = malloc(sizeof(pthread_mutex_t));
-    fs = string_from_format("%s:%s", file_destino, tag_destino);
-    pthread_mutex_init(new_mutex_fs, NULL);
-    dictionary_put(mutex_por_fs, fs, new_mutex_fs);
-    free(fs);
-    actualizar_bloques_metadata(path_destino, bloques);
-    free(origen);
-    free(destino);
-    free(meta);
-    free(path_file_destino);
-    list_destroy_and_destroy_elements(bloques, free);
+
+    // guardar metadata destino
+    config_set_value(meta_config_dest, "TAMAÑO", string_itoa(tamanio));
+    config_set_value(meta_config_dest, "ESTADO", "WORK_IN_PROGRESS");
+    config_save(meta_config_dest);
+    config_destroy(meta_config_dest);
+
+    // agregar mutex al nuevo tag
+    pthread_mutex_t* new_mutex = malloc(sizeof(pthread_mutex_t));
+    pthread_mutex_init(new_mutex, NULL);
+
+    char* fs_key_dest = string_from_format("%s:%s", file_destino, tag_destino);
+    dictionary_put(mutex_por_fs, fs_key_dest, new_mutex);
+    free(fs_key_dest);
+
+    // actualizar su metadata BLOCKS
+    actualizar_bloques_metadata(destino_tag, bloques);
+
+    // ------------------ LIBERACIÓN DE MEMORIA ------------------
     pthread_mutex_unlock(mutex_fs);
+
+    free(origen_tag);
+    free(origen_lb);
+    free(destino_tag);
+    free(destino_dir_file);
+    free(destino_lb);
+    free(meta_origen);
+    free(meta_destino);
+
+    list_destroy_and_destroy_elements(bloques, free);
+
     return OP_EXITOSA;
 }
+
 
 
 int commit_tag(uint32_t query_id, char* file, char* tag){
@@ -840,6 +890,10 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "##<%d> - Tag creado <%s>:<%s>", query_id, file, tag_destino);
                 }
+                free(file);
+                free(tag_origen);
+                free(file_destino);
+                free(tag_destino);
                 break;
             case OP_COMMIT:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
