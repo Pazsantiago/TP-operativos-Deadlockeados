@@ -70,16 +70,17 @@ int main(int argc, char* argv[]) {
     // log_info
     //ejemplo de recepcion de datos con deserializacion:
 
-    pack = recibir_paquete(conexion_master);
-
-    if (pack == NULL)
-    {
-        perror("Error al recibir paquete de CPU");
-        exit(EXIT_FAILURE);
-    }
     
     bool ejecutando = true;
     while(ejecutando){
+        pack = recibir_paquete(conexion_master);
+    
+        if (pack == NULL)
+        {
+            perror("Error al recibir paquete de CPU");
+            exit(EXIT_FAILURE);
+        }
+
         switch (pack->cod_op)
         {   
             case OP_EXITOSA:
@@ -90,15 +91,37 @@ int main(int argc, char* argv[]) {
                 break;
             }
 
-            case LECTURA_ARCHIVO:
-                void* buffer;
-                int tam_bloque;
-                payload_read(pack->payload, &tam_bloque, sizeof(tam_bloque));
-                payload_read(pack->payload, &buffer, tam_bloque);
+            case RESULTADO_LECTURA: {
+                uint32_t query_id;
+                payload_read(pack->payload, &query_id, sizeof(uint32_t));
+
                 char* file = payload_read_string(pack->payload);
-                char* tag = payload_read_string(pack->payload);
-                log_info(logger, "## ## Lectura realizada: File <%s:%s>, contenido: <%s>", file, tag, (char*)buffer);
+                char* tag  = payload_read_string(pack->payload);
+
+                uint32_t tamanio;
+                payload_read(pack->payload, &tamanio, sizeof(uint32_t));
+
+                void* buffer = NULL;
+                if (tamanio > 0) {
+                    buffer = malloc(tamanio);
+                    payload_read(pack->payload, buffer, tamanio);
+                }
+
+                if (buffer != NULL) {
+                    char* texto = malloc(tamanio + 1);
+                    memcpy(texto, buffer, tamanio);
+                    texto[tamanio] = '\0';
+                    log_info(logger, "## ## Lectura realizada: File <%s:%s>, contenido: <%s>", file, tag, texto);
+                    free(texto);
+                } else {
+                    log_info(logger, "## ## Lectura realizada: File <%s:%s>, contenido: <EMPTY>", file, tag);
+                }
+
+                free(file);
+                free(tag);
+                if (buffer) free(buffer);
                 break;
+            }
 
             case FINALIZACION_QUERY:
                 int op;

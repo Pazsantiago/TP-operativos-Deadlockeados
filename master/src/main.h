@@ -1,11 +1,12 @@
 #ifndef MAIN_H_
 #define MAIN_H_
 
-#include <time.h> //ver si me anda
-#include <stdbool.h> //ver si me anda
 #include "utils/utils.h"
 #include "utils/servidor.h"
 #include "utils/serializacion.h"
+#include <time.h> //para sacar el tiempo
+#include <stdbool.h> //booleanos
+#include <limits.h> //me sirve para encontrar minimos
 
 typedef enum{
     READY,
@@ -70,6 +71,6 @@ void cancelar_query(t_query* q);
 t_query* buscar_query_por_id(int id);
 void notificar_desconexion_a_qc(t_query* q);
 t_qc* buscar_qc_asociado(t_query* q);
-void reenviar_resultado_a_qc(t_qc* qc_destino, char* resultado, int id_query);
+void reenviar_lectura_a_qc(t_qc* qc_destino, uint32_t query_id, char* file,char* tag, void* contenido, uint32_t tamanio);
 
 #endif
