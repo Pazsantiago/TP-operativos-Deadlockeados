@@ -793,8 +793,9 @@ void mandar_resultado_a_worker(int op, int id, int conexion){
 }
 
 void eliminar_worker(t_worker* worker){
-    for(int i = 0; list_size(workers_conectados); i++){
-        if(((t_worker*)list_get(workers_conectados, 0))->id == worker->id){
+    for(int i = 0; i < list_size(workers_conectados); i++){
+        t_worker* w = list_get(workers_conectados, i);
+        if(w->id == worker->id){
             list_remove_and_destroy_element(workers_conectados, i, free);
             break;
         }
