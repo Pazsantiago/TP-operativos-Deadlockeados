@@ -344,8 +344,8 @@ void* atender_worker(void* s){
 
                 pthread_mutex_lock(&mutex_queries);
                 if(q_asociada != NULL){
-                    q-> estado = EXIT;
-                    q->worker_asignado = -1;
+                    q_asociada-> estado = EXIT;
+                    q_asociada->worker_asignado = -1;
                 }
                 
                 pthread_mutex_lock(&mutex_exec);
@@ -353,7 +353,7 @@ void* atender_worker(void* s){
 
                     t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
 
-                    if(q_a_eliminar_exec->id == q->id){
+                    if(q_a_eliminar_exec->id == q_asociada->id){
                         list_remove(cola_exec->elements, i);
                     }
                 } 
@@ -394,8 +394,8 @@ void* atender_worker(void* s){
 
                 pthread_mutex_lock(&mutex_queries);
                 if(q_asociada != NULL){
-                    q-> estado = EXIT;
-                    q->worker_asignado = -1;
+                    q_asociada-> estado = EXIT;
+                    q_asociada->worker_asignado = -1;
                 }
                 
                 pthread_mutex_lock(&mutex_exec);
@@ -403,7 +403,7 @@ void* atender_worker(void* s){
 
                     t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
 
-                    if(q_a_eliminar_exec->id == q->id){
+                    if(q_a_eliminar_exec->id == q_asociada->id){
                         list_remove(cola_exec->elements, i);
                     }
                 }
