@@ -37,6 +37,8 @@ pthread_mutex_t mutex_queries = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_workers = PTHREAD_MUTEX_INITIALIZER;
+sem_t sem_queries_ready;
+sem_t sem_workers_libres;
 
 int main(int argc, char* argv[]) {
     
@@ -57,6 +59,10 @@ int main(int argc, char* argv[]) {
     //inicializamos colas de planificacion
     cola_ready = queue_create();
     cola_exec = queue_create();
+
+    // inicializamos semáforos contadores
+    sem_init(&sem_queries_ready, 0, 0);
+    sem_init(&sem_workers_libres, 0, 0);
     
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
@@ -179,7 +185,9 @@ void* atender_qc(void* s){
 
                 pthread_mutex_lock(&mutex_ready);
                 queue_push(cola_ready, nueva_query);
-                pthread_mutex_unlock(&mutex_ready); //ver posible uso de monitores        
+                pthread_mutex_unlock(&mutex_ready); //ver posible uso de monitores   
+
+                sem_post(&sem_queries_ready);     
 
                 break;         
             }
@@ -212,7 +220,7 @@ void* atender_worker(void* s){
                 t_query* q = buscar_query_por_id(id_query);
 
                 if(q != NULL){
-                    q->estado = READY;
+                    q->estado = EXIT;
                     q->worker_asignado = -1;
                     log_info(logger, "\n## Query %d finalizada con error (Worker %d desconectado", id_query, worker_actual->id);
 
@@ -243,6 +251,9 @@ void* atender_worker(void* s){
                 log_info(logger, "\n## Se conecta el Worker %d - Cantidad total de Workers: %d",
                          worker_actual->id, 
                          list_size(workers_conectados));
+
+                sem_post(&sem_workers_libres);
+
                 break;
             }
             case DEVOLVER_PC:
@@ -330,6 +341,32 @@ void* atender_worker(void* s){
                                     qc_destino->id); // la parte del qc no está en el log obligatorio pero supongo que es útil agregarlo
 
                 }
+
+                pthread_mutex_lock(&mutex_queries);
+                if(q_asociada != NULL){
+                    q-> estado = EXIT;
+                    q->worker_asignado = -1;
+                }
+                
+                pthread_mutex_lock(&mutex_exec);
+                for(int i = 0; i < list_size(cola_exec->elements); i++){
+
+                    t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
+
+                    if(q_a_eliminar_exec->id == q->id){
+                        list_remove(cola_exec->elements, i);
+                    }
+                } 
+                pthread_mutex_unlock(&mutex_exec);
+                pthread_mutex_unlock(&mutex_queries);
+
+                pthread_mutex_lock(&mutex_workers);
+                worker_actual->estado = LIBRE;
+                worker_actual->query_actual = -1;
+                pthread_mutex_unlock(&mutex_workers);
+
+                sem_post(&sem_workers_libres);
+
                 break;
             }
             case OP_END:
@@ -354,6 +391,35 @@ void* atender_worker(void* s){
                                     qc_destino->id); // la parte del qc no está en el log obligatorio pero supongo que es útil agregarlo
 
                 }
+
+                pthread_mutex_lock(&mutex_queries);
+                if(q_asociada != NULL){
+                    q-> estado = EXIT;
+                    q->worker_asignado = -1;
+                }
+                
+                pthread_mutex_lock(&mutex_exec);
+                for(int i = 0; i < list_size(cola_exec->elements); i++){
+
+                    t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
+
+                    if(q_a_eliminar_exec->id == q->id){
+                        list_remove(cola_exec->elements, i);
+                    }
+                }
+                pthread_mutex_unlock(&mutex_exec);
+                pthread_mutex_unlock(&mutex_queries);
+
+                pthread_mutex_lock(&mutex_workers);
+                worker_actual->estado = LIBRE;
+                worker_actual->query_actual = -1;
+                pthread_mutex_unlock(&mutex_workers);
+
+                sem_post(&sem_workers_libres);
+
+                log_info(logger, "\n## Se terminó la Query %d en el Worker %d", id_query, worker_actual->id);
+
+
                 break;
             }
         }
@@ -440,11 +506,13 @@ void liberar_master() {
     queue_destroy(cola_ready);
     queue_destroy(cola_exec);
 
-    // destruyo los mutex
+    // destruyo los mutex y contadores
     pthread_mutex_destroy(&mutex_ready);
     pthread_mutex_destroy(&mutex_exec);
     pthread_mutex_destroy(&mutex_workers);
     pthread_mutex_destroy(&mutex_queries);
+    sem_destroy(&sem_queries_ready);
+    sem_destroy(&sem_workers_libres);
 
     close(master_server);
     close(conexion_con_qc);
@@ -458,28 +526,40 @@ void liberar_master() {
 
 void* planificador_fifo(){
     while(1){
+
+        sem_wait(&sem_queries_ready);
+        sem_wait(&sem_workers_libres); //usamos estos dos semáforos para que el planificador corra SÓLO si hay una nueva query en ready o se libera un worker
+
         pthread_mutex_lock(&mutex_ready);
         pthread_mutex_lock(&mutex_workers);
 
         bool hay_queries_en_ready = !queue_is_empty(cola_ready);
+        t_query* q = NULL;
         t_worker* worker_libre = buscar_worker_libre();
 
         // primero corrobora que hayan queries esperando y que alguno de los workers esté libre
-
-        if(hay_queries_en_ready && worker_libre != NULL){
-            t_query* q = queue_pop(cola_ready); // ya de por sí funciona con FIFO
-            pthread_mutex_unlock(&mutex_ready);
-
-            asignar_a_worker(q, worker_libre); // configuraciones correspondientes tanto en la query como en el worker (ej cambios de estados)
-            pthread_mutex_unlock(&mutex_workers);
-
-            
-        } else {
-            pthread_mutex_unlock(&mutex_ready);
-            pthread_mutex_unlock(&mutex_workers);
+        if(hay_queries_en_ready){
+            q = queue_pop(cola_ready); //ya de por sí funciona con FIFO
         }
 
-        sleep(1);
+        if(q != NULL && worker_libre != NULL){
+            
+            asignar_a_worker(q, worker_libre); // configuraciones correspondientes tanto en la query como en el worker (ej cambios de estados)
+            
+        } else { // manejo errores x las dudas; casos raros, algún fallo de desconexión entre medio u otra cosa 
+            
+            if(q != NULL){
+                queue_push(cola_ready, q);
+                sem_post(&sem_queries_ready);
+            }
+
+            if(worker_libre != NULL){
+                sem_post(&sem_workers_libres);
+            } // en ambos casos libero semáforos (y devuelvo la query a la cola en caso de no poder asignarla)
+        }
+
+        pthread_mutex_unlock(&mutex_ready);
+        pthread_mutex_unlock(&mutex_workers);
 
     }
 }
