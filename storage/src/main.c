@@ -673,13 +673,16 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
 }
 
 void inicializar_bitarray(){
-    int map_size = ceil(CANT_BLOQ_FISICOS / 8); 
+    // int map_size = ceil(CANT_BLOQ_FISICOS / 8);
+    int map_size = (CANT_BLOQ_FISICOS + 7) / 8; 
     //Ceil, en caso de ser un decimal con coma, te devuelve el numero entero MAYOR mas cercano
     //Ej: 2,67 = 3. 10,5 = 11.
-    bit_file = fopen(bitmap_path, "a+"); 
+    // bit_file = fopen(bitmap_path, "a+"); 
+    bit_file = fopen(bitmap_path, "wb+");
     int fildes = fileno(bit_file); 
-    ftruncate(fildes, CANT_BLOQ_FISICOS / 8);
+    ftruncate(fildes, map_size);
     mappeo_bloques = mmap(NULL, map_size, PROT_WRITE | PROT_READ, MAP_SHARED, fildes, 0); 
+    bitarray_bloques = malloc(sizeof(bitarray_bloques));
     bitarray_bloques = bitarray_create_with_mode(mappeo_bloques, map_size, LSB_FIRST);
 }
 
@@ -793,8 +796,9 @@ void mandar_resultado_a_worker(int op, int id, int conexion){
 }
 
 void eliminar_worker(t_worker* worker){
-    for(int i = 0; list_size(workers_conectados); i++){
-        if(((t_worker*)list_get(workers_conectados, 0))->id == worker->id){
+    for(int i = 0; i < list_size(workers_conectados); i++){
+        t_worker* w = list_get(workers_conectados, i);
+        if(w->id == worker->id){
             list_remove_and_destroy_element(workers_conectados, i, free);
             break;
         }
@@ -919,7 +923,7 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op) + sizeof(block_size);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
-                    log_info(logger, "<%d> - Bloque Lógico Escrito <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag_destino, bloque);
+                    log_info(logger, "<%d> - Bloque Lógico Escrito <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
                 }
                 break;
             case LEER_BLOQUE:
