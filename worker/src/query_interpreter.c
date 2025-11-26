@@ -654,8 +654,9 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         payload_read(respuesta->payload, &tam_bloque, sizeof(uint32_t));
         log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         
-        void* datos = malloc(tam_bloque);
+        void* datos = malloc(tam_bloque+1);
         payload_read(respuesta->payload, datos, tam_bloque);
+        ((char*)datos)[tam_bloque] = '\0'; 
         log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         
         payload_destroy(respuesta->payload);

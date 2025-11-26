@@ -45,7 +45,7 @@ int main(int argc, char* argv[]) {
     printf("=== INICIANDO MASTER ===\n");
     
     //iniciamos la config
-    load_master_config("master.config");
+    load_master_config(argv[1]);
 
     //iniciamos los loggers
     logger = iniciar_logger("master.log", "MASTER", 1, LOG_LEVEL_INFO);
@@ -73,6 +73,7 @@ int main(int argc, char* argv[]) {
     // MASTER inicia hilos aparte para la planificacion 
     if (strcmp(master_config.algoritmo_planificacion, "FIFO") == 0) {
         //Fifo
+        log_info(logger, "estoy en fifo");
         pthread_create(&hilo_planificador_fifo, NULL, planificador_fifo, NULL);
         pthread_detach(hilo_planificador_fifo);
     } else if (strcmp(master_config.algoritmo_planificacion, "PRIORIDADES") == 0) {
@@ -139,10 +140,11 @@ void* atender_qc(void* s){
             pthread_mutex_lock(&mutex_queries);
             if(qc_actual->query_asociada != NULL){
                 t_query* q = qc_actual->query_asociada; // chequea query asociada a ese qc
+                pthread_mutex_unlock(&mutex_queries);
                 cancelar_query(q);
+            } else {
+                pthread_mutex_unlock(&mutex_queries);
             }
-            pthread_mutex_unlock(&mutex_queries);
-
             close(conexion_con_qc);
             list_remove_element(qc_conectados, qc_actual);
             free(qc_actual);
@@ -282,6 +284,7 @@ void* atender_worker(void* s){
             }
             case RESULTADO_LECTURA:
             {
+                log_info(logger, "entro al resultado_lectura");
                 int id_query;
                 uint32_t tamanio;
 
@@ -291,10 +294,14 @@ void* atender_worker(void* s){
                 payload_read(pack->payload, &tamanio, sizeof(uint32_t));
                 void* contenido = malloc(tamanio);
                 payload_read(pack->payload, contenido, tamanio);
-
+                
+                log_info(logger, "antes del mutex");
                 pthread_mutex_lock(&mutex_queries);
+                log_info(logger, "paso el mutex");
                 t_query* q_asociada = buscar_query_por_id(id_query);
+                log_info(logger, "paso el buscar query");
                 t_qc* qc_destino = NULL;
+                log_info(logger, "buscando qc asociado a la query %d, %d", id_query, q_asociada->id);
                 if (q_asociada != NULL) {
                     qc_destino = buscar_qc_asociado(q_asociada);
                 }
@@ -381,7 +388,7 @@ void* atender_worker(void* s){
                     qc_destino = buscar_qc_asociado(q_asociada);
                 }
                 pthread_mutex_unlock(&mutex_queries);
-
+                
                 if (qc_destino != NULL){ 
 
                     enviar_finalizacion_a_qc(qc_destino);
@@ -853,6 +860,7 @@ void cancelar_query(t_query* q){
 
 t_query* buscar_query_por_id(int id){
     for(int i = 0; i< list_size(lista_queries); i++){
+        log_info(logger, "buscando query por id");
         t_query* q = list_get(lista_queries, i);
         if(q->id == id) return q; // ver después si unifico de alguna forma estas funciones
     }
