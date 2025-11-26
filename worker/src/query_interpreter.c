@@ -661,7 +661,7 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
         log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
-        log_info(logger, "tam bloque: %u datos: %s", tam_bloque, (char*)datos);
+        log_info(logger, "tam bloque: %u datos: %d", tam_bloque, *(uint32_t*)datos);
         pthread_mutex_lock(&mutex_resultado_operacion); 
         resultado_operacion = OP_EXITOSA; 
         pthread_mutex_unlock(&mutex_resultado_operacion);
