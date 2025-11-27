@@ -5,7 +5,7 @@ t_memoria_interna* crear_memoria(uint32_t tam_memoria, uint32_t tam_pagina, char
     memoria->tam_memoria = tam_memoria;
     memoria->tam_pagina = tam_pagina;
     memoria->cant_marcos = tam_memoria / tam_pagina;
-    memoria->memoria = malloc(tam_memoria); //Reserva pra la memoria
+    memoria->memoria = malloc(tam_memoria); //Reserva para la memoria
 
     memoria->marcos_ocupados = calloc(memoria->cant_marcos,sizeof(bool));
     memoria->tabla_paginas = list_create();
@@ -235,7 +235,7 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
                     memoria->puntero_clock = (marco_actual+1) % n;
                     free(pagina_tabla_a_modificar);
                     continue;
-                }else{ // si no la elijo el marco como victima
+                }else{ // si no elijo el marco como victima
                     int marco_victima = memoria->puntero_clock;
                     memoria->puntero_clock = (marco_actual+1) % n;
                     free(pagina_tabla_a_modificar);

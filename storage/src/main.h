@@ -30,5 +30,6 @@ typedef struct{
     int conexion_worker;    
 } t_worker;
 
+char* devolver_path_bloque_fisico_libre();
 
 #endif

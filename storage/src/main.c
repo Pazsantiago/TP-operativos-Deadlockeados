@@ -37,7 +37,7 @@ int obtener_numero_de_bloque(char* bloque){
     if(string_contains(bloque_str, "block")){ 
         // Esto es porque atoi() permite leer chars, pero si no empieza con
         // un char devuelve directamente 0, que no es valido en todos los casos menos 0000.
-        bloque_str = string_substring(bloque_str, 6, 4);
+        bloque_str = string_substring(bloque_str, 5, 4);
     }
 
     int bloque_num = atoi(bloque_str);
@@ -224,12 +224,20 @@ void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, t_li
 
 void agregar_hard_links(uint32_t query_id, char* file, char* tag, int ultimo_hl, t_list* bloques, int cantidad){ 
     char* bloque0 = string_from_format("%s/block0000.dat", blocks_path);
-    int* block = malloc(sizeof(int));
-    *block = 0;
+    
+    //int* block = malloc(sizeof(int));
+    //*block = 0;
+
     char* bloques_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
     for(int i = 0; i < cantidad; i++){
-        char* nuevo_hl = string_from_format("%s/%06d.dat", bloques_path, ultimo_hl);
+        
+        int bloque_logico_actual = ultimo_hl + i;
+        
+        char* nuevo_hl = string_from_format("%s/%06d.dat", bloques_path, bloque_logico_actual);
         crear_hardlink(query_id, file, tag, nuevo_hl, bloque0);
+
+        int* block = malloc(sizeof(int));
+        *block = 0;       
         list_add(bloques, block);
         free(nuevo_hl);
     }
@@ -238,6 +246,7 @@ void agregar_hard_links(uint32_t query_id, char* file, char* tag, int ultimo_hl,
     free(bloque0);
 
 }
+
 
 
 void actualizar_bloques_metadata(char* ruta, t_list* lista_bloques){
@@ -390,8 +399,8 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     // ----------------- COPIA DE HARDLINKS -----------------------
     for (int i = 0; i < list_size(bloques); i++) {
 
-        int bloque_logico = *(int*)list_get(bloques, i);
-        int bloque_fisico = bloque_logico; // mismo índice
+        int bloque_logico = i;
+        int bloque_fisico = *(int*)list_get(bloques, i);
 
         char* logico_dest = string_from_format("%s/%06d.dat", destino_lb, bloque_logico);
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
@@ -559,20 +568,26 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         free(ruta);
         free(meta);
         list_destroy_and_destroy_elements(bloques, free);
+        pthread_mutex_unlock(mutex_fs);
+        free(fs);
         return ESCRITURA_FUERA_DE_LIMITE;
     }
-    char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, *(int*)list_get(bloques, bloque_logico));
+
+    int indice_fisico_actual = *(int*)list_get(bloques, bloque_logico);
+
+    char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, indice_fisico_actual);
 
     config_destroy(meta_config);
     free(meta);
     ruta = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
-    if(cantidad_de_referencias(path_fisico) > 2){
+    if(cantidad_de_referencias(path_fisico) > 2 || indice_fisico_actual == 0){
         char* nuevo_path = devolver_path_bloque_fisico_libre();
         if(nuevo_path == NULL){
+            pthread_mutex_unlock(mutex_fs);
             free(ruta);
-            free(path_fisico);
-            free(nuevo_path);
+            free(path_fisico);            
             list_destroy_and_destroy_elements(bloques, free);
+            free(fs);
             return ESPACIO_INSUFICIENTE;
         }
         deduplicar_bloque_logico(query_id, file, tag, ruta, path_fisico, nuevo_path);
