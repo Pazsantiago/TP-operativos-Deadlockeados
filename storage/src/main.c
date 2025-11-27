@@ -927,7 +927,7 @@ void* atender_workers(void* s){
                 }
                 break;
             case LEER_BLOQUE:
-                void* buffer = malloc(block_size);
+                void* buffer = calloc(1,block_size); //TODO: CAMBIE MALLOC POR CALLOC, VERIFICAR SI SIRVE
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);

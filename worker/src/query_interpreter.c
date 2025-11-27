@@ -55,9 +55,11 @@ void atender_master() {
                 uint32_t pc_a_mandar = pc_desalojo;
                 pthread_mutex_unlock(&mutex_desalojo);
 
-                payload_t* payload = payload_create(sizeof(uint32_t));
+                payload_t* payload = payload_create(sizeof(uint32_t)+ sizeof(uint32_t));
+                payload_add(payload, &query_id, sizeof(uint32_t));    
                 payload_add(payload, &pc_a_mandar, sizeof(pc_a_mandar));  
-                paquete_t* pack = crear_paquete(DESALOJO_WORKER, payload);
+
+                paquete_t* pack = crear_paquete(DEVOLVER_PC, payload);
                 enviar_paquete(conexion_master, pack);
                 payload_destroy(payload);
                 liberar_paquete(pack);
@@ -654,10 +656,16 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         payload_read(respuesta->payload, &tam_bloque, sizeof(uint32_t));
         log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         
-        void* datos = malloc(tam_bloque);
+        void* datos = malloc(tam_bloque+1);
         payload_read(respuesta->payload, datos, tam_bloque);
+        ((char*)datos)[tam_bloque] = '\0'; 
         log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
         
+        char* d = (char*) datos;
+        for (int i = 0; i < (int)tam_bloque && i < 32; i++)
+            printf("%02X ", (unsigned char)d[i]);
+        printf("\n"); //TODO: SE SACA DESPUES
+
         payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
         log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
