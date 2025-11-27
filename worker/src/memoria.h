@@ -74,6 +74,8 @@ t_tabla_paginas* traer_tabla(t_memoria_interna* memoria, char* file, char* tag);
 t_pagina* buscar_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina);
 //Devuelve una estructura con la página buscada por marco y la tabla a la que pertenece o NULL
 t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco);
+// Esta función encuentra la página por marco, incluso si ya fue desalojada (presente = false).
+t_pagina_tabla* obtener_victima_por_marco(t_memoria_interna* memoria, int marco);
 //convierte el char* del algoritmo de reemplazo por un enum del tipo t_algoritmo
 t_algoritmo string_a_enum(char* str);
 

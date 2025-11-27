@@ -75,7 +75,7 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
             }            
             respuesta.marco_victima = marco;   
             //Si la victima estaba modificada corresponde flush
-            t_pagina_tabla* victima = buscar_pagina_por_marco(memoria, marco);
+            t_pagina_tabla* victima = obtener_victima_por_marco(memoria, marco);
             if (victima != NULL && victima->pagina->modificado){
                 respuesta.requiere_flush = true;                
             }
@@ -177,26 +177,33 @@ int buscar_marco_lru(t_memoria_interna* memoria){
         t_tabla_paginas* tabla = list_get(memoria->tabla_paginas,i);
         uint32_t cant_paginas = paginas_presente(tabla);
         if (cant_paginas<2){
-            continue;
-        }        
+            continue; // si es la última página de la tabla no puede ser reemplazada
+        }
         for (int j = 0; j < list_size(tabla->paginas); j++){
             t_pagina* pagina = list_get(tabla->paginas,j);
-            if (pagina->presente && (p_victima == NULL || pagina->tiempo < p_victima->tiempo)){
+            if (pagina->presente){
+                if (p_victima == NULL || pagina->tiempo < p_victima->tiempo){
+                    p_victima = pagina;
+                }
+                
+            }
+            /*if (pagina->presente && (p_victima == NULL || pagina->tiempo < p_victima->tiempo)){
                 p_victima = pagina;
                 //tabla_victima = tabla;
-            }            
+            }    */        
         }        
     }
-    //Si la memoria est{a completa con una página de cada tabla va a devolver NULL
+    //Si la memoria está completa con una página de cada tabla va a devolver NULL
     if (p_victima != NULL){
         marco = p_victima->marco;
+        //p_victima->presente = false;
+        //p_victima->marco = -1;
+        if (p_victima->modificado){
+            //Hacer el flush al storage
+        }
     } 
-    
-    if (p_victima->modificado){
-        //Hacer el flush al storage
-    }
-    p_victima->presente = false;
     return marco;
+    
 }
 int buscar_marco_clok_m(t_memoria_interna* memoria){
     int n = memoria->cant_marcos;
@@ -326,6 +333,25 @@ t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco){
         }        
     }
     return NULL; //No debería pasar    
+}
+t_pagina_tabla* obtener_victima_por_marco(t_memoria_interna* memoria, int marco){    
+    if (marco == -1) return NULL;
+
+    for (int i = 0; i < list_size(memoria->tabla_paginas); i++){
+        t_tabla_paginas* tabla = (t_tabla_paginas*)list_get(memoria->tabla_paginas,i);
+        for (int j = 0; j < list_size(tabla->paginas); j++){
+            t_pagina* pagina = (t_pagina*)list_get(tabla->paginas,j);
+            
+            // Criterio: Solo necesita que el marco coincida.
+            if (pagina->marco == marco){ 
+                t_pagina_tabla* pagina_tabla = malloc(sizeof(t_pagina_tabla));
+                pagina_tabla->tabla = tabla;
+                pagina_tabla->pagina = pagina;
+                return pagina_tabla;                        
+            }            
+        }        
+    }
+    return NULL; 
 }
 t_algoritmo string_a_enum(char* str){
     if (strcmp(str, "LRU") == 0){
