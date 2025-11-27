@@ -647,7 +647,7 @@ void* planificador_prioridades(){
                     // Se puede desalojar
                     pthread_mutex_unlock(&mutex_ready);
                     desalojar_query_de_worker(worker_con_menor_prioridad, query_prioritaria);
-                    thread_mutex_unlock(&mutex_workers);
+                    pthread_mutex_unlock(&mutex_workers);
                 } else {
                     // No se puede desalojar, volvemos a ponerla en cola
                     queue_push(cola_ready, query_prioritaria);
