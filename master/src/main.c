@@ -201,7 +201,7 @@ void* atender_qc(void* s){
 
 void* atender_worker(void* s){
     int conexion_con_worker = *(int*)s;
-    t_worker* worker_actual;
+    t_worker* worker_actual = NULL;
 
     while(1){
         paquete_t* pack = recibir_paquete(conexion_con_worker);
@@ -344,8 +344,8 @@ void* atender_worker(void* s){
 
                 pthread_mutex_lock(&mutex_queries);
                 if(q_asociada != NULL){
-                    q-> estado = EXIT;
-                    q->worker_asignado = -1;
+                    q_asociada-> estado = EXIT;
+                    q_asociada->worker_asignado = -1;
                 }
                 
                 pthread_mutex_lock(&mutex_exec);
@@ -353,7 +353,7 @@ void* atender_worker(void* s){
 
                     t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
 
-                    if(q_a_eliminar_exec->id == q->id){
+                    if(q_a_eliminar_exec->id == q_asociada->id){
                         list_remove(cola_exec->elements, i);
                     }
                 } 
@@ -394,8 +394,8 @@ void* atender_worker(void* s){
 
                 pthread_mutex_lock(&mutex_queries);
                 if(q_asociada != NULL){
-                    q-> estado = EXIT;
-                    q->worker_asignado = -1;
+                    q_asociada-> estado = EXIT;
+                    q_asociada->worker_asignado = -1;
                 }
                 
                 pthread_mutex_lock(&mutex_exec);
@@ -403,7 +403,7 @@ void* atender_worker(void* s){
 
                     t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
 
-                    if(q_a_eliminar_exec->id == q->id){
+                    if(q_a_eliminar_exec->id == q_asociada->id){
                         list_remove(cola_exec->elements, i);
                     }
                 }
@@ -640,6 +640,7 @@ void* planificador_prioridades(){
                     // Se puede desalojar
                     pthread_mutex_unlock(&mutex_ready);
                     desalojar_query_de_worker(worker_con_menor_prioridad, query_prioritaria);
+                    thread_mutex_unlock(&mutex_workers);
                 } else {
                     // No se puede desalojar, volvemos a ponerla en cola
                     queue_push(cola_ready, query_prioritaria);
@@ -669,7 +670,7 @@ t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
                 if(q->worker_asignado == w->id && q->estado == EXEC){
                     // Si la prioridad de la query en ejecucion es mayor que la nueva
                     // y es la menor prioridad encontrada hasta ahora, entonces es el candidato
-                    if(q->prioridad < prioridad_nueva && q->prioridad < menor_prioridad_encontrada){
+                    if(q->prioridad > prioridad_nueva && q->prioridad > menor_prioridad_encontrada){
                         worker_con_menor_prioridad = w;
                         menor_prioridad_encontrada = q->prioridad;
                     }
@@ -822,7 +823,7 @@ void cancelar_query(t_query* q){
 
             log_info(logger, "\n## Se desaloja la Query %d del Worker %d", q->id, worker_de_query->id);
         }
-
+        pthread_mutex_unlock(&mutex_workers);
          q->estado = EXIT;
          q->worker_asignado = -1;
 
@@ -840,12 +841,13 @@ void cancelar_query(t_query* q){
         pthread_mutex_unlock(&mutex_exec);
         pthread_mutex_unlock(&mutex_queries);
     } 
-    
+    pthread_mutex_lock(&mutex_workers);
     //Finalmente liberamos el worker
     if (worker_de_query != NULL) {
         worker_de_query->estado = LIBRE;
         worker_de_query->query_actual = -1;
     }
+    pthread_mutex_unlock(&mutex_workers);
 }
 //******* FIN FUNCIONES PARA DESCONEXION QC*************
 
