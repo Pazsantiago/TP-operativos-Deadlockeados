@@ -86,19 +86,15 @@ int main(int argc, char* argv[]) {
     } else {
         log_error(logger_de_comunicacion, "Algoritmo de planificacion incorrecto, cerrando Master");
         pthread_join(hilo_conexion, NULL);
-        list_destroy_and_destroy_elements(qc_conectados, free);
-        list_destroy_and_destroy_elements(workers_conectados, free);
         liberar_master();
     }
 
     
     //Terminamos el master
     pthread_join(hilo_conexion, NULL);
-    list_destroy_and_destroy_elements(qc_conectados, free);
-    list_destroy_and_destroy_elements(workers_conectados, free);
-    //liberar_master()
-        return 0;
-    }
+    //liberar_master(); //liberamos todos los recursos del master
+    return 0;
+}
 
 // ********************* SERVER MULTIHILO DE MASTER *********************
 
@@ -624,6 +620,9 @@ void enviar_query_a_worker(t_worker* worker, t_query* query){
 
 void* planificador_prioridades(){
     while(1){
+        sem_wait(&sem_queries_ready);
+        sem_wait(&sem_workers_libres);
+
         pthread_mutex_lock(&mutex_ready);
         pthread_mutex_lock(&mutex_workers);
 
@@ -647,17 +646,21 @@ void* planificador_prioridades(){
                     // Se puede desalojar
                     pthread_mutex_unlock(&mutex_ready);
                     desalojar_query_de_worker(worker_con_menor_prioridad, query_prioritaria);
-                    pthread_mutex_unlock(&mutex_workers);
+                    pthread_mutex_unlock(&mutex_workers); 
                 } else {
                     // No se puede desalojar, volvemos a ponerla en cola
                     queue_push(cola_ready, query_prioritaria);
                     pthread_mutex_unlock(&mutex_ready);
-                    pthread_mutex_unlock(&mutex_workers);
+                    pthread_mutex_unlock(&mutex_workers); 
+                    sem_post(&sem_queries_ready);
+                    sem_post(&sem_workers_libres);
                 }
             }
         } else {
             pthread_mutex_unlock(&mutex_ready);
             pthread_mutex_unlock(&mutex_workers);
+            sem_post(&sem_queries_ready);
+            sem_post(&sem_workers_libres);
         }
         
     }
@@ -677,7 +680,7 @@ t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
                 if(q->worker_asignado == w->id && q->estado == EXEC){
                     // Si la prioridad de la query en ejecucion es mayor que la nueva
                     // y es la menor prioridad encontrada hasta ahora, entonces es el candidato
-                    if(q->prioridad > prioridad_nueva && q->prioridad > menor_prioridad_encontrada){
+                    if(q->prioridad > prioridad_nueva && q->prioridad < menor_prioridad_encontrada){
                         worker_con_menor_prioridad = w;
                         menor_prioridad_encontrada = q->prioridad;
                     }

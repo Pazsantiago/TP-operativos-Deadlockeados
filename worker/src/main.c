@@ -31,9 +31,12 @@ int main(int argc, char* argv[]) {
     pthread_mutex_init(&mutex_resultado_operacion, NULL);
     sem_init(&sem_ejecutar_query, 0, 0);
 
-    load_worker_config("worker.config");
+    load_worker_config(argv[1]);
 
-    logger = iniciar_logger("worker.log", "WORKER", 1, LOG_LEVEL_INFO);
+    char log_filename[64];
+    
+    snprintf(log_filename, sizeof(log_filename), "worker_%d.log", id_worker);
+    logger = iniciar_logger(log_filename, "WORKER", 1, LOG_LEVEL_INFO);
     logger_de_comunicacion = iniciar_logger("worker_debug.log", "WORKER", 1, LOG_LEVEL_DEBUG);
 
     if(mkdir(worker_config.path_scripts, 0755) == -1 && errno != EEXIST) {

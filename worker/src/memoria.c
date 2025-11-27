@@ -124,21 +124,30 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
     }
     
     t_tabla_paginas* tabla = traer_tabla(memoria, file, tag);
+    if (tabla == NULL){
+        return;
+    }
+    
+
     t_pagina* pagina = buscar_pagina(tabla,nro_pagina);
     if (pagina == NULL){
         pagina = malloc(sizeof(t_pagina));
         pagina->numero_pagina = nro_pagina;
+        pagina->presente = false;
+        pagina->marco = -1;
         list_add(tabla->paginas, pagina);
     }
-    void* destino = memoria->memoria + (marco * memoria->tam_pagina);
     //limpio la página antes de copiar
     t_pagina_tabla* pagina_tabla_a_reemplazar = buscar_pagina_por_marco(memoria,marco);
     if (pagina_tabla_a_reemplazar != NULL){
         if (pagina_tabla_a_reemplazar->pagina->presente){
             pagina_tabla_a_reemplazar->pagina->presente = false;
+            pagina_tabla_a_reemplazar->pagina->marco = -1;
+            free(pagina_tabla_a_reemplazar); // elimino la estructura auxiliar
         } 
     }
           
+    void* destino = memoria->memoria + (marco * memoria->tam_pagina);
     memset(destino,0,memoria->tam_pagina);
     //copio hasta el tamaño de página
     memcpy(destino, datos, size <= memoria->tam_pagina ? size: memoria->tam_pagina);
@@ -198,6 +207,13 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
         int marco_actual = memoria->puntero_clock;        
         //busco la pagina apuntada por el clock y su tabla
         t_pagina_tabla* pagina_tabla_a_modificar = buscar_pagina_por_marco(memoria,marco_actual);
+        if (pagina_tabla_a_modificar == NULL) {
+            // Este marco no está asociado a ninguna página PRESENTE.
+            // Esto NO debería pasar si 'marcos_ocupados[marco_actual]' es true,
+            // pero si pasa, avanzamos el puntero y continuamos.
+            memoria->puntero_clock = (marco_actual + 1) % n;
+            continue; 
+        }
         bool ultima_pagina = false;
         //verifico si es la última página
         uint32_t cant_paginas = paginas_presente(pagina_tabla_a_modificar->tabla);
@@ -212,12 +228,12 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
                 if (!pagina_a_modificar->uso && !pagina_a_modificar->modificado){
                     if (ultima_pagina){ // Si es la última avanzo el clock y continuo con el for
                         memoria->puntero_clock = (marco_actual+1) % n;
-                        free(pagina_tabla_a_modificar);
+                        //free(pagina_tabla_a_modificar);
                         continue;
                     }else{ // si no la elijo el marco como victima
                         int marco_victima = memoria->puntero_clock;
                         memoria->puntero_clock = (marco_actual+1) % n;
-                        free(pagina_tabla_a_modificar);
+                        //free(pagina_tabla_a_modificar);
                         return marco_victima;   
                     }                
                 }
@@ -233,12 +249,12 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
                 } 
                 if (ultima_pagina){ // Si es la última avanzo el clock y continuo con el for
                     memoria->puntero_clock = (marco_actual+1) % n;
-                    free(pagina_tabla_a_modificar);
+                    //free(pagina_tabla_a_modificar);
                     continue;
                 }else{ // si no elijo el marco como victima
                     int marco_victima = memoria->puntero_clock;
                     memoria->puntero_clock = (marco_actual+1) % n;
-                    free(pagina_tabla_a_modificar);
+                    //free(pagina_tabla_a_modificar);
                     return marco_victima;   
                 }
             }
@@ -272,11 +288,11 @@ t_tabla_paginas* traer_tabla(t_memoria_interna* memoria, char* file, char* tag){
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++)
     {
         t_tabla_paginas* tabla = list_get(memoria->tabla_paginas,i);
-        if (string_equals_ignore_case(tabla->file,file) && string_equals_ignore_case(tabla->tag,tag)){
+        if (string_equals_ignore_case(tabla->file,file) && string_equals_ignore_case(tabla->tag,tag)){            
             return tabla;
         }        
     }
-    //Si no existe la crea
+    //Si no existe la crea    
     t_tabla_paginas* nueva = malloc(sizeof(t_tabla_paginas));
     nueva->file = strdup(file);
     nueva->tag = strdup(tag);
@@ -296,13 +312,13 @@ t_pagina* buscar_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina){
     }  
     return NULL;
 }
-t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco){
-    t_pagina_tabla* pagina_tabla = malloc(sizeof(t_pagina_tabla));
+t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco){    
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++){
-        t_tabla_paginas* tabla = list_get(memoria->tabla_paginas,i);
+        t_tabla_paginas* tabla = (t_tabla_paginas*)list_get(memoria->tabla_paginas,i);
         for (int j = 0; j < list_size(tabla->paginas); j++){
-            t_pagina* pagina = list_get(tabla->paginas,j);
+            t_pagina* pagina = (t_pagina*)list_get(tabla->paginas,j);
             if (pagina->presente && pagina->marco == marco){
+                t_pagina_tabla* pagina_tabla = malloc(sizeof(t_pagina_tabla));
                 pagina_tabla->tabla = tabla;
                 pagina_tabla->pagina = pagina;
                 return pagina_tabla;                        
