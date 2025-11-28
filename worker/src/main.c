@@ -51,9 +51,6 @@ int main(int argc, char* argv[]) {
     payload_t* payload = payload_create(sizeof(id_worker)); 
     payload_add(payload, &id_worker, sizeof(id_worker));
     paquete_t* pack = crear_paquete(MANDAR_ID, payload);
-
-
-    log_info(logger, "socket de storage: %d", conexion_storage);
     
     if(enviar_paquete(conexion_storage, pack) != OK){
         printf("fallo al enviar el paquete a memoria");
@@ -63,7 +60,6 @@ int main(int argc, char* argv[]) {
     payload_destroy(payload);
     liberar_paquete(pack);    
     uint32_t tam_pagina = obtener_tam_bloque_storage(conexion_storage);
-    log_info(logger, "TAMAÑO DE BLOQUE ES: %d", tam_pagina);
     conexion_master = conectarse_a_modulo("MASTER", worker_config.ip_master, 
                                          worker_config.puerto_master, 
                                          WORKER_CON_MASTER, logger_de_comunicacion);

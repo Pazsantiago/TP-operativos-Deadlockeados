@@ -36,12 +36,10 @@ void atender_master() {
                 args->pc_inicial = pc;
                 args->query_id = query_id;
                 args->archivo_query = archivo_query;
-                log_info(logger, "avanzo un poco");
 
                 pthread_t thread_query;
                 pthread_create(&thread_query, NULL, ejecutar_query_void, args);
                 pthread_detach(thread_query);
-                log_info(logger, "avanzo mucho poco");
 
                 break;
             }
@@ -428,7 +426,6 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
             // solicita el bloque a Storage
             log_info(logger, "Query %d: Solicitando bloque del Storage para WRITE - File: %s - Tag: %s - Pagina: %d", query_id, nombre_archivo, nombre_etiqueta, pagina_actual);
             void* datos_pagina = solicitar_bloque_storage(nombre_archivo, nombre_etiqueta, pagina_actual, query_id);
-            log_info(logger, "se solicito el bloque");
 
             if (datos_pagina == NULL) {
                 log_error(logger, "Query %d: Error al obtener bloque del Storage para WRITE", query_id);
@@ -623,14 +620,12 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         + sizeof(uint32_t);                    // nro_bloque
 
     payload_t* payload = payload_create(tam_payload);
-    log_info(logger, "se creo el payload");
     payload_add(payload, &query_id, sizeof(uint32_t));
     payload_add_string(payload, file);
     payload_add_string(payload, tag);
     payload_add(payload, &nro_bloque, sizeof(uint32_t));
     
     paquete_t* paquete = crear_paquete(LEER_BLOQUE, payload);
-    log_info(logger, "se creo el paquete");
     if (enviar_paquete(conexion_storage, paquete) != OK) {
         log_error(logger, "Query %d: Error al solicitar bloque a Storage", query_id);
         payload_destroy(payload);
@@ -643,7 +638,7 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
     
     // recibir respuesta con el contenido del bloque
     paquete_t* respuesta = recibir_paquete(conexion_storage);
-    log_info(logger, "se recibio el paquete");
+
     if (respuesta == NULL) {
         log_error(logger, "Query %d: No se recibió respuesta de Storage (respuesta NULL)", query_id);
         return NULL;
@@ -661,7 +656,6 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
         log_info(logger, "Query %d: LEER_BLOQUE exitoso para %s:%s (bloque %u)", query_id, file, tag, nro_bloque);
-        log_info(logger, "tam bloque: %u datos: %d", tam_bloque, *(uint32_t*)datos);
         pthread_mutex_lock(&mutex_resultado_operacion); 
         resultado_operacion = OP_EXITOSA; 
         pthread_mutex_unlock(&mutex_resultado_operacion);
