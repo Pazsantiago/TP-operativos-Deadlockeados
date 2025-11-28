@@ -73,7 +73,6 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
                 }                
                 break;
             }            
-            respuesta.marco_victima = marco;   
             //Si la victima estaba modificada corresponde flush
             t_pagina_tabla* victima = obtener_victima_por_marco(memoria, marco);
             if (victima != NULL && victima->pagina->modificado){
@@ -81,6 +80,7 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
             }
             free(victima);
         }
+        respuesta.marco_victima = marco;   
         
     }
     return respuesta;
