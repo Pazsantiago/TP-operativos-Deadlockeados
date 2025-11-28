@@ -68,11 +68,11 @@ bool ya_existe_el_dir(char* dir){
 
 int crear_nuevo_file(char* name, char* tag){
     char* path = string_from_format("%s/%s/%s", files_path, name, tag);    
-    char* fs = string_from_format("%s:%s", name, tag);
     if(ya_existe_el_dir(path)){
+        free(path);
         return FILE_PREEXISTENTE;
     }
-    path = string_from_format("%s/%s/", files_path, name);
+    path = string_from_format("%s/%s", files_path, name);
     mkdir(path, 0777);
     path = string_from_format("%s/%s", path, tag);
     mkdir(path, 0777);
@@ -87,6 +87,7 @@ int crear_nuevo_file(char* name, char* tag){
     config_set_value(meta_config, "BLOCKS", "[]");
     config_save(meta_config);
     config_destroy(meta_config);
+    char* fs = string_from_format("%s:%s", name, tag);
     pthread_mutex_t* mutex_fs = malloc(sizeof(pthread_mutex_t));
     pthread_mutex_init(mutex_fs, NULL);
     dictionary_put(mutex_por_fs, fs, mutex_fs);
@@ -280,34 +281,37 @@ void actualizar_bloques_metadata(char* ruta, t_list* lista_bloques){
 
 int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño){
     char* archivo = string_from_format("%s/%s/%s", files_path, name, tag);
-    char* bloques_logicos = string_from_format("%s/logical_blocks", archivo);
-
-          
-    char* fs = string_from_format("%s:%s", name, tag);
     if(!ya_existe_el_dir(archivo)){
         free(archivo);
-        free(bloques_logicos);
-        free(fs);
         return FILE_INEXISTENTE;
     }
-    pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
-    pthread_mutex_lock(mutex_fs);
-    t_list* lista_bloques = obtener_bloques_de(archivo);
-
+    
     char* meta = string_from_format("%s/metadata.config", archivo);
     t_config* meta_config = iniciar_config(meta);
     if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
         free(archivo);
-        free(bloques_logicos);
-        list_destroy_and_destroy_elements(lista_bloques, free);
         free(meta);
         config_destroy(meta_config);
         return ESCRITURA_NO_PERMITIDA;
     } 
+    // if(nuevo_tamaño / block_size > CANT_BLOQ_FISICOS){
+    //     free(archivo);
+    //     free(meta);
+    //     config_destroy(meta_config);
+    //     return LIMITE_FISICO_EXCEDIDO;
+    // }
+
+    char* bloques_logicos = string_from_format("%s/logical_blocks", archivo);     
+    char* fs = string_from_format("%s:%s", name, tag);
+    
+    pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
+    pthread_mutex_lock(mutex_fs);
+    t_list* lista_bloques = obtener_bloques_de(archivo);
+
+    
     int tamaño_actual = config_get_int_value(meta_config, "TAMAÑO");
     int bloques = abs(tamaño_actual - nuevo_tamaño) / (int)(block_size); //Porque en la resta puede ser negativo si busco achicar   
     if(nuevo_tamaño < tamaño_actual){ // Achicar archivo
-        if(tamaño_actual == 0){return ERROR;}    
         deasignar_ultimos_hard_links(query_id, name, tag, lista_bloques, bloques);
     }else{ // Agrandar archivo
         int ultimo_hl = 0;
@@ -323,12 +327,12 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
     actualizar_bloques_metadata(archivo, lista_bloques);
     free(archivo);
     free(meta);
-    pthread_mutex_unlock(mutex_fs);
-    list_remove_and_destroy_element(lista_bloques, 0, free);
-    list_destroy(lista_bloques);
-    // list_destroy_and_destroy_elements(lista_bloques, free);
     free(bloques_logicos);
     free(fs);
+    list_remove_and_destroy_element(lista_bloques, 0, free);
+    list_destroy(lista_bloques);
+    pthread_mutex_unlock(mutex_fs);
+    // list_destroy_and_destroy_elements(lista_bloques, free);
     return OP_EXITOSA;
 }
 
@@ -631,7 +635,8 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
     pthread_mutex_lock(mutex_fs);
     t_list* bloques = obtener_bloques_de(ruta);
-     if(bloque_logico >= list_size(bloques)){
+    log_info(logger, "bloque a leer: %d", bloque_logico);
+    if(bloque_logico >= list_size(bloques)){
         free(ruta);
         list_destroy_and_destroy_elements(bloques, free);
         return LECTURA_FUERA_DE_LIMITE;
@@ -692,23 +697,70 @@ void inicializar_bitarray(){
     int map_size = (CANT_BLOQ_FISICOS + 7) / 8; 
     //Ceil, en caso de ser un decimal con coma, te devuelve el numero entero MAYOR mas cercano
     //Ej: 2,67 = 3. 10,5 = 11.
-    // bit_file = fopen(bitmap_path, "a+"); 
-    bit_file = fopen(bitmap_path, "wb+");
+    // bit_file = fopen(bitmap_path, "a+");
+    bit_file = fopen(bitmap_path, "r+b");
+    if (!bit_file) bit_file = fopen(bitmap_path, "w+b");
     int fildes = fileno(bit_file); 
     ftruncate(fildes, map_size);
     mappeo_bloques = mmap(NULL, map_size, PROT_WRITE | PROT_READ, MAP_SHARED, fildes, 0); 
     bitarray_bloques = malloc(sizeof(bitarray_bloques));
     bitarray_bloques = bitarray_create_with_mode(mappeo_bloques, map_size, LSB_FIRST);
+    mutex_por_fs = dictionary_create();
+    mutex_bitmap = malloc(sizeof(pthread_mutex_t));
+    pthread_mutex_init(mutex_bitmap, NULL);
 }
 
+
+void actualizar_diccionario_tag(char* file, char* path){
+    DIR* dir = opendir(path);
+    struct dirent* entrada;
+    while ((entrada = readdir(dir)) != NULL) { //Te va dando los archivos o directorios hasta que sea null.  
+        if (strcmp(entrada->d_name, ".") == 0 || strcmp(entrada->d_name, "..") == 0) { 
+            //El . es el directorio actual y el .. es el directorio padre
+            continue;
+        } 
+        if(entrada->d_type == DT_DIR){
+            pthread_mutex_t* mutex_fs = malloc(sizeof(pthread_mutex_t));
+            pthread_mutex_init(mutex_fs, NULL);
+            char* fs = string_from_format("%s:%s", file, (char*)entrada->d_name);
+            dictionary_put(mutex_por_fs, fs, mutex_fs); 
+            free(fs);   
+        }
+    }    
+    closedir(dir);
+}
+
+void inicializar_sem_fs(){
+    DIR* dir = opendir(files_path);
+    struct dirent* entrada;
+    if(dir == NULL){return;}
+    while ((entrada = readdir(dir)) != NULL) { //Te va dando los archivos o directorios hasta que sea null.  
+        if (strcmp(entrada->d_name, ".") == 0 || strcmp(entrada->d_name, "..") == 0) { 
+            //El . es el directorio actual y el .. es el directorio padre
+            continue;
+        } 
+        if(entrada->d_type == DT_DIR){
+            char* fs = string_from_format("%s/%s", files_path, (char*)entrada->d_name);
+            actualizar_diccionario_tag((char*)entrada->d_name, fs);
+            free(fs);
+        }  
+    }    
+    closedir(dir);
+}
+
+
 void inicializar_bloques_fisicos(){
-    mkdir(blocks_path, 0777); 
+    mkdir(blocks_path, 0777);
     for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
         char* real_block = string_from_format("%s/block%04d.dat", blocks_path, i);
-        char* block = string_from_format("block%04d", i);
-        FILE* initial = fopen(real_block, "w"); 
-        fclose(initial);
-        free(block);
+        FILE* f = fopen(real_block, "wb");
+        if (!f) { perror("fopen"); free(real_block); continue; }
+        void* buf = malloc(block_size);
+        memset(buf, "", block_size); // '0' (0x30) como pide el enunciado
+        fwrite(buf, block_size, 1, f);
+        fflush(f);
+        fclose(f);
+        free(buf);
         free(real_block);
     }
 }
@@ -751,38 +803,41 @@ void eliminar_archivos_previos(){
     eliminar_estructuras_previas(files_path);
 }
  
+void configuracion_fresh_true(){
+    //Aqui el fresh es true, se eliminan archivos previos y se formatea el nuevo fs desde 0
+    eliminar_archivos_previos();
+    inicializar_bloques_fisicos();
+    mkdir(files_path, 0777);
+    char* hashes = string_from_format("%s/blocks_hash_index.config", storage_config.punto_montaje);    
+    FILE* f_hash = fopen(hashes, "w");
+    fclose(f_hash);
+    crear_nuevo_file("initial_file", "BASE");
+    char* meta = string_from_format("%s/initial_file/BASE/metadata.config", files_path);
+    t_config* meta_config = iniciar_config(meta); 
+    config_set_value(meta_config, "ESTADO", "WORK_IN_PROGRESS");   
+    config_set_value(meta_config, "BLOCKS", "[0]");
+    config_save(meta_config);
+    config_destroy(meta_config);
+    char* path = string_from_format("%s/initial_file/BASE/logical_blocks", files_path);
+    mkdir(path, 0777);
+    char* logical_block0 = string_from_format("%s/000000.dat", path);
+    char* real_block0 = string_from_format("%s/block0000.dat", blocks_path);
+    link(real_block0, logical_block0);
+    bitarray_set_bit(bitarray_bloques, 0); //Aca estoy suponiendo que no hay un log de crear file <query> porque es fresh_start
+    msync(mappeo_bloques, map_size, MS_SYNC);
+    free(hashes);
+    free(meta); 
+    free(logical_block0);
+    free(real_block0);
+    free(path);
+}
+
 void fs_init(){
+    inicializar_bitarray();
     if(storage_config.fresh_start){
-        //Aqui el fresh es true, se eliminan archivos previos y se formatea el nuevo fs desde 0
-        eliminar_archivos_previos();    
-        inicializar_bitarray();
-        inicializar_bloques_fisicos();
-        mutex_bitmap = malloc(sizeof(pthread_mutex_t));
-        pthread_mutex_init(mutex_bitmap, NULL);
-        mutex_por_fs = dictionary_create();
-        mkdir(files_path, 0777);
-        char* hashes = string_from_format("%s/blocks_hash_index.config", storage_config.punto_montaje);    
-        FILE* f_hash = fopen(hashes, "w");
-        fclose(f_hash);
-        free(hashes);
-        crear_nuevo_file("initial_file", "BASE");
-        char* meta = string_from_format("%s/initial_file/BASE/metadata.config", files_path);
-        t_config* meta_config = iniciar_config(meta); 
-        config_set_value(meta_config, "ESTADO", "WORK_IN_PROGRESS");   
-        config_set_value(meta_config, "BLOCKS", "[0]");
-        config_save(meta_config);
-        config_destroy(meta_config);
-        char* path = string_from_format("%s/initial_file/BASE/logical_blocks", files_path);
-        mkdir(path, 0777);
-        char* logical_block0 = string_from_format("%s/000000.dat", path);
-        char* real_block0 = string_from_format("%s/block0000.dat", blocks_path);
-        link(real_block0, logical_block0);
-        bitarray_set_bit(bitarray_bloques, 0); //Aca estoy suponiendo que no hay un log de crear file <query> porque es fresh_start
-        msync(mappeo_bloques, map_size, MS_SYNC);
-        free(meta); 
-        free(logical_block0);
-        free(real_block0);
-        free(path);
+        configuracion_fresh_true();
+    }else{
+        inicializar_sem_fs();
     }
 
 }
@@ -940,6 +995,7 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "<%d> - Bloque Lógico Escrito <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
                 }
+                free(contenido);
                 break;
             case LEER_BLOQUE:
                 void* buffer = calloc(1,block_size); //TODO: CAMBIE MALLOC POR CALLOC, VERIFICAR SI SIRVE
@@ -997,6 +1053,8 @@ void* atender_workers(void* s){
         payload_destroy(pack->payload);
         liberar_paquete(pack);
     }
+    free(file);
+    free(tag);
     return NULL;
 }
 
@@ -1048,9 +1106,14 @@ int main(int argc, char* argv[]) {
     //Se inicia el filesystem
     fs_init();
     
-    
-
-    
+    // crear_nuevo_file("File", "Tag");
+    // truncar_archivo(0, "File", "Tag", 512);
+    // tag_de_file(0, "File", "Tag", "Fdes", "Tdes");
+    // escribir_bloque(0, "File", "Tag", 0, "Pepe");
+    // void* buffer = malloc(block_size);
+    // leer_bloque(0, "File", "Tag", 0, buffer);
+    // log_info(logger, "ESte es el mensaje: %s", (char*)(buffer));
+    // free(buffer);
     // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
     //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
     // }
