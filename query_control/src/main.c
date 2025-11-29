@@ -28,6 +28,9 @@ char* enum_a_string(int op) {
 
         case ESCRITURA_FUERA_DE_LIMITE:
             return "ESCRITURA_FUERA_DE_LIMITE";
+            
+        case LIMITE_FISICO_EXCEDIDO:
+            return "LIMITE_FISICO_EXCEDIDO";
 
         case DESCONEXION_WORKER:
             return "DESCONEXION_WORKER";

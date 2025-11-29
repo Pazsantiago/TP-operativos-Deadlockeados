@@ -294,12 +294,12 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
         config_destroy(meta_config);
         return ESCRITURA_NO_PERMITIDA;
     } 
-    // if(nuevo_tamaño / block_size > CANT_BLOQ_FISICOS){
-    //     free(archivo);
-    //     free(meta);
-    //     config_destroy(meta_config);
-    //     return LIMITE_FISICO_EXCEDIDO;
-    // }
+    if(nuevo_tamaño > fs_size){
+        free(archivo);
+        free(meta);
+        config_destroy(meta_config);
+        return LIMITE_FISICO_EXCEDIDO;
+    }
 
     char* bloques_logicos = string_from_format("%s/logical_blocks", archivo);     
     char* fs = string_from_format("%s:%s", name, tag);
@@ -682,6 +682,9 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
     }
     remove(meta);
     rmdir(bloques);
+    tag_path = string_from_format("%s/%s/%s", files_path, file, tag);
+    rmdir(tag_path);
+    tag_path = string_from_format("%s/%s", files_path, file); 
     rmdir(tag_path);
     free(tag_path);
     free(bloques);
@@ -754,6 +757,8 @@ void inicializar_bloques_fisicos(){
     for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
         char* real_block = string_from_format("%s/block%04d.dat", blocks_path, i);
         FILE* f = fopen(real_block, "wb");
+        int sf = fileno(f);
+        ftruncate(sf, block_size);
         if (!f) { perror("fopen"); free(real_block); continue; }
         void* buf = malloc(block_size);
         memset(buf, "", block_size); // '0' (0x30) como pide el enunciado
@@ -901,7 +906,7 @@ void* atender_workers(void* s){
         
         payload_t* payload_rta;
         int tam_payload = 0;
-        
+        void* buffer = NULL;
         switch (pack->cod_op)
         {
             case MANDAR_ID: 
@@ -998,7 +1003,7 @@ void* atender_workers(void* s){
                 free(contenido);
                 break;
             case LEER_BLOQUE:
-                void* buffer = calloc(1,block_size); //TODO: CAMBIE MALLOC POR CALLOC, VERIFICAR SI SIRVE
+                buffer = calloc(1,block_size);
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
@@ -1007,7 +1012,7 @@ void* atender_workers(void* s){
                 op = leer_bloque(query_id, file, tag, bloque, buffer);
                 
                 if(op == OP_EXITOSA){
-                    log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque); //TODO: CHEQUEAR NO SE SI ESTA BIEN SACAR TAG_DESTINO y poner TAG
+                    log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
                     uint32_t tam_bloque = block_size; 
                     tam_payload = sizeof(uint32_t) + tam_bloque;
                     payload_rta = payload_create(tam_payload);
@@ -1049,6 +1054,9 @@ void* atender_workers(void* s){
             }
             payload_destroy(pack_rta->payload);
             liberar_paquete(pack_rta);
+        }
+        if(buffer != NULL){
+            free(buffer);
         }
         payload_destroy(pack->payload);
         liberar_paquete(pack);
@@ -1114,6 +1122,7 @@ int main(int argc, char* argv[]) {
     // leer_bloque(0, "File", "Tag", 0, buffer);
     // log_info(logger, "ESte es el mensaje: %s", (char*)(buffer));
     // free(buffer);
+    // eliminar_tag(0, "File", "Tag");
     // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
     //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
     // }

@@ -620,15 +620,17 @@ void enviar_query_a_worker(t_worker* worker, t_query* query){
 
 void* planificador_prioridades(){
     while(1){
-        sem_wait(&sem_queries_ready);
-        sem_wait(&sem_workers_libres);
+        // Posible opcion, sem_wait(&desalojo); 
+        sem_wait(&sem_queries_ready); 
 
+        log_info(logger, "Estoy en la función planificador _ prioridades!!!!!");
         pthread_mutex_lock(&mutex_ready);
         pthread_mutex_lock(&mutex_workers);
 
         bool hay_queries_en_ready = !queue_is_empty(cola_ready);
         t_worker* worker_libre = buscar_worker_libre();
 
+        log_info(logger, "Estoy en antes del if!!!!!");
         if(hay_queries_en_ready){
             // Ordenamos la cola por prioridad
             list_sort(cola_ready->elements, comparar_prioridades);
@@ -638,33 +640,36 @@ void* planificador_prioridades(){
                 pthread_mutex_unlock(&mutex_ready);
                 asignar_a_worker(query_prioritaria, worker_libre);
                 pthread_mutex_unlock(&mutex_workers);
-            } else {
+            } else { 
                 // No hay workers libres, verificamos si se puede desalojar
                 t_worker* worker_con_menor_prioridad = buscar_worker_con_menor_prioridad(query_prioritaria->prioridad);
-                
                 if(worker_con_menor_prioridad != NULL){
+                    log_info(logger, "El worker con menor prioridad es: %d", worker_con_menor_prioridad->query_actual);
                     // Se puede desalojar
                     pthread_mutex_unlock(&mutex_ready);
                     desalojar_query_de_worker(worker_con_menor_prioridad, query_prioritaria);
                     pthread_mutex_unlock(&mutex_workers); 
                 } else {
                     // No se puede desalojar, volvemos a ponerla en cola
+                    log_info(logger, "El worker con menor prioridad es nulo!!!!!!!");
                     queue_push(cola_ready, query_prioritaria);
                     pthread_mutex_unlock(&mutex_ready);
                     pthread_mutex_unlock(&mutex_workers); 
                     sem_post(&sem_queries_ready);
-                    sem_post(&sem_workers_libres);
                 }
             }
         } else {
             pthread_mutex_unlock(&mutex_ready);
             pthread_mutex_unlock(&mutex_workers);
             sem_post(&sem_queries_ready);
-            sem_post(&sem_workers_libres);
         }
         
     }
 }
+
+
+
+
 
 t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
     t_worker* worker_con_menor_prioridad = NULL;
@@ -697,6 +702,7 @@ t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
 
 void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva){
     // Buscamos la query que está ejecutando el worker
+    log_info(logger, "ENTRO A FUNCIön de DESALOJAR QUERY!!!!!!!!!!!!!!!!!1");
     pthread_mutex_lock(&mutex_queries);
     t_query* query_a_desalojar = NULL;
     for(int i = 0; i < list_size(lista_queries); i++){
@@ -707,8 +713,8 @@ void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva){
         }
     }
     pthread_mutex_unlock(&mutex_queries);
-    
     if(query_a_desalojar != NULL){
+        
         // Enviar comando de desalojo al worker
         uint32_t size = sizeof(int);
         payload_t* payload = payload_create(size);
@@ -716,7 +722,7 @@ void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva){
         
         paquete_t* paquete = crear_paquete(DESALOJAR_QUERY, payload);
         enviar_paquete(worker->conexion_worker, paquete);
-        
+        log_info(logger, "Se manda paquete para desalojo:");
         payload_destroy(paquete->payload);
         liberar_paquete(paquete);
         
