@@ -39,6 +39,7 @@ pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_workers = PTHREAD_MUTEX_INITIALIZER;
 sem_t sem_queries_ready;
 sem_t sem_workers_libres;
+sem_t sem_eventos_replanificar;
 
 int main(int argc, char* argv[]) {
     
@@ -63,6 +64,7 @@ int main(int argc, char* argv[]) {
     // inicializamos semáforos contadores
     sem_init(&sem_queries_ready, 0, 0);
     sem_init(&sem_workers_libres, 0, 0);
+    sem_init(&sem_eventos_replanificar, 0, 0); //mide cambios en cola de ready, workers libres y cambios de prioridad para el planificador prioridades
     
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
@@ -185,7 +187,8 @@ void* atender_qc(void* s){
                 queue_push(cola_ready, nueva_query);
                 pthread_mutex_unlock(&mutex_ready); //ver posible uso de monitores   
 
-                sem_post(&sem_queries_ready);     
+                sem_post(&sem_queries_ready);
+                sem_post(&sem_eventos_replanificar);
 
                 break;         
             }
@@ -251,6 +254,7 @@ void* atender_worker(void* s){
                          list_size(workers_conectados));
 
                 sem_post(&sem_workers_libres);
+                sem_post(&sem_eventos_replanificar);
 
                 break;
             }
@@ -369,6 +373,7 @@ void* atender_worker(void* s){
                 pthread_mutex_unlock(&mutex_workers);
 
                 sem_post(&sem_workers_libres);
+                sem_post(&sem_eventos_replanificar);
 
                 break;
             }
@@ -419,6 +424,7 @@ void* atender_worker(void* s){
                 pthread_mutex_unlock(&mutex_workers);
 
                 sem_post(&sem_workers_libres);
+                sem_post(&sem_eventos_replanificar);
 
                 log_info(logger, "\n## Se terminó la Query %d en el Worker %d", id_query, worker_actual->id);
 
@@ -516,6 +522,7 @@ void liberar_master() {
     pthread_mutex_destroy(&mutex_queries);
     sem_destroy(&sem_queries_ready);
     sem_destroy(&sem_workers_libres);
+    sem_destroy(&sem_eventos_replanificar);
 
     close(master_server);
     close(conexion_con_qc);
@@ -621,7 +628,7 @@ void enviar_query_a_worker(t_worker* worker, t_query* query){
 void* planificador_prioridades(){
     while(1){
         // Posible opcion, sem_wait(&desalojo); 
-        sem_wait(&sem_queries_ready); 
+        sem_wait(&sem_eventos_replanificar);
 
         log_info(logger, "Estoy en la función planificador _ prioridades!!!!!");
         pthread_mutex_lock(&mutex_ready);
@@ -654,21 +661,16 @@ void* planificador_prioridades(){
                     log_info(logger, "El worker con menor prioridad es nulo!!!!!!!");
                     queue_push(cola_ready, query_prioritaria);
                     pthread_mutex_unlock(&mutex_ready);
-                    pthread_mutex_unlock(&mutex_workers); 
-                    sem_post(&sem_queries_ready);
+                    pthread_mutex_unlock(&mutex_workers);
                 }
             }
         } else {
             pthread_mutex_unlock(&mutex_ready);
             pthread_mutex_unlock(&mutex_workers);
-            sem_post(&sem_queries_ready);
         }
         
     }
 }
-
-
-
 
 
 t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
@@ -775,13 +777,14 @@ void aplicar_aging(){
             // Calcular tiempo transcurrido en READY
             double tiempo_transcurrido = difftime(tiempo_actual, q->tiempo_en_ready);
             
-            // Si paso el tiempo de aging reducimos prioridad
+            // Si paso el tiempo de aging aumentamos prioridad
             if(tiempo_transcurrido >= master_config.tiempo_aging / 1000.0){
                 if(q->prioridad > 0){ // Nos fijamos de no reducir por debajo de 0
                     prioridad_anterior = q->prioridad; //guardamos el anterior para logearlo despues
                     q->prioridad--;
                     q->tiempo_en_ready = tiempo_actual; // Reiniciamos contador
                     
+                    sem_post(&sem_eventos_replanificar);
                     log_info(logger, "\n##<%d> Cambio de prioridad: <%d> - <%d>", 
                              q->id, prioridad_anterior, q->prioridad);
                 }
