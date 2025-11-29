@@ -206,8 +206,7 @@ void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, t_li
     char* bloques_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
     int index = list_size(bloques) - 1;
     for(int i = 0; i < cantidad; i++){
-        int bloque_actual = *(int*)list_get(bloques, index);
-        char* hard_link = string_from_format("%s/%06d.dat", bloques_path, bloque_actual);
+        char* hard_link = string_from_format("%s/%06d.dat", bloques_path, index);
         int bloque_fisico = *(int*)list_get(bloques, index);
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
         // char* fisico_path = obtener_path_bloque_fisico_asociado(ruta, hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
@@ -658,20 +657,21 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
 }
 
 int eliminar_tag(uint32_t query_id, char* file, char* tag){
-    char* tag_path = string_from_format("%s/%s/%s", files_path, file, tag);
-    if(!ya_existe_el_dir(tag_path)){
-        free(tag_path);
+    char* ft_path = string_from_format("%s/%s/%s", files_path, file, tag);
+    if(!ya_existe_el_dir(ft_path)){
+        free(ft_path);
         return FILE_INEXISTENTE;
     }
-    char* bloques = string_from_format("%s/%s/%s", files_path, file, tag);
+    
+    char* bloques_fisicos = string_from_format("%s/%s/%s", files_path, file, tag);
     char* fs = string_from_format("%s:%s", file, tag);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);
     pthread_mutex_lock(mutex_fs);
-    t_list* lista_bloques = obtener_bloques_de(bloques);
-    bloques = string_from_format("%s/logical_blocks", bloques);
-    char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
+    t_list* lista_bloques = obtener_bloques_de(bloques_fisicos);
+    char* logical_path = string_from_format("%s/logical_blocks", bloques_fisicos);
+    log_info(logger, "ESTE ES EL FILE: %s TAG: %s con size: %d", file, tag, list_size(lista_bloques));
     for(int i = 0; i < list_size(lista_bloques); i++){
-        char* hard_link = string_from_format("%s/%06d.dat", bloques, i);
+        char* hard_link = string_from_format("%s/%06d.dat", logical_path, i);
         int bloque_fisico = *(int*)list_get(lista_bloques, i);
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
         // char* fisico_path = obtener_path_bloque_fisico_asociado(hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
@@ -680,18 +680,20 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
         free(hard_link);
         free(fisico_path);
     }
+    
+    char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
+    //OJO, CAMBIAR UN STRING CON = PUEDE TENER MEMORY LEAK!!!! TODO!!
     remove(meta);
-    rmdir(bloques);
-    tag_path = string_from_format("%s/%s/%s", files_path, file, tag);
-    rmdir(tag_path);
-    tag_path = string_from_format("%s/%s", files_path, file); 
-    rmdir(tag_path);
-    free(tag_path);
-    free(bloques);
+    rmdir(logical_path);
+    rmdir(ft_path);
+    
+    free(ft_path);
+    free(logical_path);
+    free(bloques_fisicos);
     free(meta);
+    free(fs);
     list_destroy_and_destroy_elements(lista_bloques, free);
     pthread_mutex_unlock(mutex_fs);
-    free(fs);
     return OP_EXITOSA;
 }
 

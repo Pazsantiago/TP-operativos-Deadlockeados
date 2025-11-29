@@ -121,11 +121,17 @@ void* atender_qc(void* s){
     int id = contador_ids_qc++;
     t_qc* qc_actual = crear_referencia_a_qc(id, conexion_con_qc); 
     list_add(qc_conectados, qc_actual);
-
     log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id); //no lo dice el enuciado pero lo agregamos
-
-    while(1){
+    bool continuar = true;
+    while(continuar){
+        log_info(logger, "bucle de atender qc"); 
         paquete_t* pack = recibir_paquete(conexion_con_qc);
+
+        pthread_mutex_lock(&mutex_queries);
+        if(list_size(qc_conectados) == 0){
+            continuar = false;
+        }
+        pthread_mutex_unlock(&mutex_queries);
 
         if (pack == NULL)
         {
@@ -205,6 +211,7 @@ void* atender_worker(void* s){
     t_worker* worker_actual = NULL;
 
     while(1){
+        
         paquete_t* pack = recibir_paquete(conexion_con_worker);
 
         if (pack == NULL)
@@ -238,6 +245,7 @@ void* atender_worker(void* s){
             free(worker_actual);
 
             pthread_exit(NULL);       
+            break;
         }
 
         switch (pack->cod_op)
@@ -441,6 +449,7 @@ void* atender_worker(void* s){
 
 void* aceptar_conexiones(){
     while(1){
+        log_info(logger, "bucle de atender conexiones");
         // MASTER espera que QUERY CONTROL o WORKER se conecte
         int conexion_con_modulo = accept(master_server, NULL, NULL);
 
@@ -462,26 +471,26 @@ void* aceptar_conexiones(){
 
         switch (handshake)
         {
-        case QC_CON_MASTER:
-        log_debug(logger_de_comunicacion, "MODULO QUERY CONTROL CONECTO CON MASTER EXITOSAMENTE!");
-            conexion_con_qc = conexion_con_modulo;
-            pthread_create(&hilo_peticiones_qc, NULL, atender_qc, &conexion_con_qc);
-            pthread_detach(hilo_peticiones_qc);
-            break;
-        
-        case WORKER_CON_MASTER:
-            log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
-            conexion_con_worker = conexion_con_modulo;
-            pthread_create(&hilo_peticiones_worker, NULL, atender_worker, &conexion_con_worker);
-            pthread_detach(hilo_peticiones_worker);
-            break;
-        
-        default:
-            log_error(logger_de_comunicacion, "Handshake incorrecto! Tipo recibido: %d", handshake);
-            log_error(logger_de_comunicacion, "Esperado: QC_CON_MASTER (%d) o WORKER_CON_MASTER (%d)", QC_CON_MASTER, WORKER_CON_MASTER);
-            close(conexion_con_modulo);
-            break;
-        }
+            case QC_CON_MASTER:
+            log_debug(logger_de_comunicacion, "MODULO QUERY CONTROL CONECTO CON MASTER EXITOSAMENTE!");
+                conexion_con_qc = conexion_con_modulo;
+                pthread_create(&hilo_peticiones_qc, NULL, atender_qc, &conexion_con_qc);
+                pthread_detach(hilo_peticiones_qc);
+                break;
+            
+            case WORKER_CON_MASTER:
+                log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
+                conexion_con_worker = conexion_con_modulo;
+                pthread_create(&hilo_peticiones_worker, NULL, atender_worker, &conexion_con_worker);
+                pthread_detach(hilo_peticiones_worker);
+                break;
+            
+            default:
+                log_error(logger_de_comunicacion, "Handshake incorrecto! Tipo recibido: %d", handshake);
+                log_error(logger_de_comunicacion, "Esperado: QC_CON_MASTER (%d) o WORKER_CON_MASTER (%d)", QC_CON_MASTER, WORKER_CON_MASTER);
+                close(conexion_con_modulo);
+                break;
+            }
         }
 }
 
@@ -536,7 +545,8 @@ void liberar_master() {
 
 void* planificador_fifo(){
     while(1){
-
+        log_info(logger, "bucle de atender planificador fifo");
+        
         sem_wait(&sem_queries_ready);
         sem_wait(&sem_workers_libres); //usamos estos dos semáforos para que el planificador corra SÓLO si hay una nueva query en ready o se libera un worker
 
@@ -630,14 +640,12 @@ void* planificador_prioridades(){
         // Posible opcion, sem_wait(&desalojo); 
         sem_wait(&sem_eventos_replanificar);
 
-        log_info(logger, "Estoy en la función planificador _ prioridades!!!!!");
         pthread_mutex_lock(&mutex_ready);
         pthread_mutex_lock(&mutex_workers);
 
         bool hay_queries_en_ready = !queue_is_empty(cola_ready);
         t_worker* worker_libre = buscar_worker_libre();
 
-        log_info(logger, "Estoy en antes del if!!!!!");
         if(hay_queries_en_ready){
             // Ordenamos la cola por prioridad
             list_sort(cola_ready->elements, comparar_prioridades);
@@ -651,14 +659,12 @@ void* planificador_prioridades(){
                 // No hay workers libres, verificamos si se puede desalojar
                 t_worker* worker_con_menor_prioridad = buscar_worker_con_menor_prioridad(query_prioritaria->prioridad);
                 if(worker_con_menor_prioridad != NULL){
-                    log_info(logger, "El worker con menor prioridad es: %d", worker_con_menor_prioridad->query_actual);
                     // Se puede desalojar
                     pthread_mutex_unlock(&mutex_ready);
                     desalojar_query_de_worker(worker_con_menor_prioridad, query_prioritaria);
                     pthread_mutex_unlock(&mutex_workers); 
                 } else {
                     // No se puede desalojar, volvemos a ponerla en cola
-                    log_info(logger, "El worker con menor prioridad es nulo!!!!!!!");
                     queue_push(cola_ready, query_prioritaria);
                     pthread_mutex_unlock(&mutex_ready);
                     pthread_mutex_unlock(&mutex_workers);
@@ -704,7 +710,6 @@ t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
 
 void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva){
     // Buscamos la query que está ejecutando el worker
-    log_info(logger, "ENTRO A FUNCIön de DESALOJAR QUERY!!!!!!!!!!!!!!!!!1");
     pthread_mutex_lock(&mutex_queries);
     t_query* query_a_desalojar = NULL;
     for(int i = 0; i < list_size(lista_queries); i++){
