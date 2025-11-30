@@ -123,15 +123,8 @@ void* atender_qc(void* s){
     list_add(qc_conectados, qc_actual);
     log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id); //no lo dice el enuciado pero lo agregamos
     bool continuar = true;
-    while(continuar){
-        log_info(logger, "bucle de atender qc"); 
+    while(1){
         paquete_t* pack = recibir_paquete(conexion_con_qc);
-
-        pthread_mutex_lock(&mutex_queries);
-        if(list_size(qc_conectados) == 0){
-            continuar = false;
-        }
-        pthread_mutex_unlock(&mutex_queries);
 
         if (pack == NULL)
         {
@@ -195,6 +188,9 @@ void* atender_qc(void* s){
 
                 sem_post(&sem_queries_ready);
                 sem_post(&sem_eventos_replanificar);
+
+                // Liberamos path_query despues de usarlo
+                free(path_query);
 
                 break;         
             }
@@ -512,13 +508,24 @@ void load_master_config(char* path) {
     master_config.log_level = config_get_string_value(config,"LOG_LEVEL");
 }
 
+// funcion para destruir queries
+void destruir_query(void* query_ptr){
+    if(query_ptr != NULL){
+        t_query* q = (t_query*)query_ptr;
+        if(q->path != NULL){
+            free(q->path);
+        }
+        free(q);
+    }
+}
+
 void liberar_master() {
     log_info(logger, "Cerrando Master y liberando recursos...");
 
     // libero todas las listas
     list_destroy_and_destroy_elements(workers_conectados, free);
     list_destroy_and_destroy_elements(qc_conectados, free);
-    list_destroy_and_destroy_elements(lista_queries, free);
+    list_destroy_and_destroy_elements(lista_queries, destruir_query);
 
     // libero colas
     queue_destroy(cola_ready);

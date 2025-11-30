@@ -90,14 +90,14 @@ int enviar_paquete(int socket, paquete_t *paquete) {
 paquete_t *recibir_paquete(int socket) {
     // Recibo el código de operación del buffer
     uint32_t operacion;
-    if(recv(socket, &operacion, sizeof(operacion), MSG_WAITALL) < 0) {
+    if(recv(socket, &operacion, sizeof(operacion), MSG_WAITALL) <= 0) {
 		perror("Error al recibir codigo de operacion");
 		return NULL;
 	}
 
     // Recibo el tamaño del stream de datos del buffer para despues pedir memoria para almacenarlo
     uint32_t payload_size;
-    if(recv(socket, &payload_size, sizeof(payload_size), MSG_WAITALL) < 0) {
+    if(recv(socket, &payload_size, sizeof(payload_size), MSG_WAITALL) <= 0) {
 		perror("Error al recibir payload size");
 		return NULL;
 	}
@@ -105,7 +105,7 @@ paquete_t *recibir_paquete(int socket) {
     //creamos el payload con el tamaño que se nos especifico anteriormente
     payload_t *payload = payload_create(payload_size);
     //recibimos el stream de datos en nuestro nuevo payload
-    if(recv(socket, payload->stream, payload_size, MSG_WAITALL) < 0) {
+    if(recv(socket, payload->stream, payload_size, MSG_WAITALL) <= 0) {
 		perror("Error al recibir el payload");
 		return NULL;
 	}
