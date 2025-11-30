@@ -284,13 +284,13 @@ void actualizar_bloques_metadata(char* ruta, t_list* lista_bloques){
     free(bloques_str);
 }
 
-int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño){
-    char* archivo = string_from_format("%s/%s/%s", files_path, name, tag);
+int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño){
+    char* archivo = string_from_format("%s/%s/%s", files_path, file, tag);
     if(!ya_existe_el_dir(archivo)){
         free(archivo);
         return FILE_INEXISTENTE;
-    }
-    
+    } 
+
     char* meta = string_from_format("%s/metadata.config", archivo);
     t_config* meta_config = iniciar_config(meta);
     if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
@@ -305,9 +305,8 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
         config_destroy(meta_config);
         return LIMITE_FISICO_EXCEDIDO;
     }
-
     char* bloques_logicos = string_from_format("%s/logical_blocks", archivo);     
-    char* fs = string_from_format("%s:%s", name, tag);
+    char* fs = string_from_format("%s:%s", file, tag);
     
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
     pthread_mutex_lock(mutex_fs);
@@ -317,14 +316,14 @@ int truncar_archivo(uint32_t query_id, char* name, char* tag, int nuevo_tamaño)
     int tamaño_actual = config_get_int_value(meta_config, "TAMAÑO");
     int bloques = abs(tamaño_actual - nuevo_tamaño) / (int)(block_size); //Porque en la resta puede ser negativo si busco achicar   
     if(nuevo_tamaño < tamaño_actual){ // Achicar archivo
-        deasignar_ultimos_hard_links(query_id, name, tag, lista_bloques, bloques);
+        deasignar_ultimos_hard_links(query_id, file, tag, lista_bloques, bloques);
     }else{ // Agrandar archivo
         int ultimo_hl = 0;
         if(tamaño_actual != 0 || list_size(lista_bloques) == 0){ 
             // ultimo_hl = *(int*)(list_get_maximum(lista_bloques, esMayor));
             ultimo_hl = list_size(lista_bloques); // Es la nueva posición a colocar.
         }
-        agregar_hard_links(query_id, name, tag, ultimo_hl, lista_bloques, bloques);
+        agregar_hard_links(query_id, file, tag, ultimo_hl, lista_bloques, bloques);
     }
     config_set_value(meta_config, "TAMAÑO", string_itoa(nuevo_tamaño));
     config_save(meta_config);
@@ -481,7 +480,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         // # ----------- Obtener hash del bloque lógico ------------
         void* buffer = malloc(block_size);
         int numero_fisico = *(int*)list_get(bloques, i);
-        char* path_logico = string_from_format("%s/%06d.dat", logical_path, *(int*)list_get(bloques, i));
+        char* path_logico = string_from_format("%s/%06d.dat", logical_path, i);
         char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, numero_fisico);
         // char* fisico = obtener_path_bloque_fisico_asociado(logico, &bloque);
         FILE* bloque_fisico = fopen(path_fisico, "r");
@@ -492,8 +491,8 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         // # ----------- Verificar si existe en hashes -------------
 
         if(config_has_property(hashes_config, hash_actual)){
+            // bloque_hash no se libera porque es de la memoria interna del config!!!
             char* bloque_hash = config_get_string_value(hashes_config, hash_actual); 
-            // No se libera porque es de la memoria interna del config!!!
             char* num_bloq = string_substring(bloque_hash, 5, 4);
             int* entero_num_bloq = malloc(sizeof(int));
             *entero_num_bloq = atoi(num_bloq);
@@ -502,10 +501,11 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
             // Entonces su hash existe en el .config pero es el mismo que el obtenido,
             // entonces no hay reemplazo.
             if(*entero_num_bloq != numero_fisico){
-                char* nuevo_fisico = string_from_format("%s/%s", blocks_path, bloque_hash);
+                char* nuevo_fisico = string_from_format("%s/%s.dat", blocks_path, bloque_hash);
                 deduplicar_bloque_logico(query_id, file, tag, path_logico, path_fisico, nuevo_fisico);    
                 void* replace = list_replace(bloques, i, entero_num_bloq);
                 actualizar_referencias_bloque_fisico(query_id, path_fisico, numero_fisico);
+                actualizar_referencias_bloque_fisico(query_id, nuevo_fisico, *entero_num_bloq);
                 free(replace);
                 free(nuevo_fisico);
             }
@@ -523,10 +523,10 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         free(hash_actual);
     } 
     
-    actualizar_bloques_metadata(origen, bloques);
 
     config_set_value(meta_config, "ESTADO", "COMMITED");
     config_save(meta_config);
+    actualizar_bloques_metadata(origen, bloques);
     
     free(destino);
     free(meta);
@@ -678,6 +678,9 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
 }
 
 int eliminar_tag(uint32_t query_id, char* file, char* tag){
+    if(strcmp(file, "initial_file") == 0){
+        return OPERACION_PROHIBIDA;
+    }
     char* ft_path = string_from_format("%s/%s/%s", files_path, file, tag);
     if(!ya_existe_el_dir(ft_path)){
         free(ft_path);
@@ -1137,11 +1140,15 @@ int main(int argc, char* argv[]) {
     //Se inicia el filesystem
     fs_init();
     
-    // crear_nuevo_file("File", "Tag");
-    // truncar_archivo(0, "File", "Tag", 1024);
-    // truncar_archivo(0, "File", "Tag", 512);
+    crear_nuevo_file("File", "V1:0");
+    truncar_archivo(0, "File", "V1:0", 16);
+    crear_nuevo_file("File", "V1:1");
+    truncar_archivo(0, "File", "V1:1", 16);
     // tag_de_file(0, "File", "Tag", "Fdes", "Tdes");
-    // escribir_bloque(0, "File", "Tag", 0, "Pepe");
+    escribir_bloque(0, "File", "V1:0", 0, "Pepe");
+    escribir_bloque(0, "File", "V1:1", 0, "Pepe");
+    commit_tag(0, "File", "V1:0");
+    commit_tag(0, "File", "V1:1");
     // void* buffer = malloc(block_size);
     // leer_bloque(0, "File", "Tag", 0, buffer);
     // log_info(logger, "ESte es el mensaje: %s", (char*)(buffer));
