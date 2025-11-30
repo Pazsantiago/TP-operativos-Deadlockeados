@@ -919,6 +919,8 @@ void* atender_workers(void* s){
                 break;   
 
             case TAM_BLOQUE_STORAGE:
+                int numero;
+                payload_read(pack->payload, &numero, sizeof(numero)); //No se usa, solo para que no de error de payload no inicializado en worker
                 op = OP_EXITOSA;
                 tam_payload = sizeof(op) + sizeof(uint32_t);
                 payload_rta = payload_create(tam_payload);

@@ -86,6 +86,8 @@ int main(int argc, char* argv[]) {
 int obtener_tam_bloque_storage(int conexion) {
     // Enviar paquete de handshake
     payload_t* payload = payload_create(sizeof(TAM_BLOQUE_STORAGE));
+    int numero = 0;
+    payload_add(payload, &numero, sizeof(int));
     paquete_t* pack = crear_paquete(TAM_BLOQUE_STORAGE, payload);
     if (enviar_paquete(conexion, pack) != OK) {
         log_error(logger, "Error en handshake con Storage");
