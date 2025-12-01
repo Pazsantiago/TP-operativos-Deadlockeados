@@ -785,7 +785,7 @@ void inicializar_bloques_fisicos(){
         ftruncate(sf, block_size);
         if (!f) { perror("fopen"); free(real_block); continue; }
         void* buf = malloc(block_size);
-        memset(buf, "", block_size); // '0' (0x30) como pide el enunciado
+        memset(buf, '0', block_size); // '0' (0x30) como pide el enunciado
         fwrite(buf, block_size, 1, f);
         fflush(f);
         fclose(f);
@@ -1033,7 +1033,7 @@ void* atender_workers(void* s){
                 payload_read(pack->payload, &bloque, sizeof(bloque));
                 usleep(storage_config.retardo_operacion * 1000); 
                 op = leer_bloque(query_id, file, tag, bloque, buffer);
-                tam_payload = sizeof(uint32_t) + sizeof(block_size);
+                tam_payload = sizeof(uint32_t) + block_size;
                 payload_rta = payload_create(tam_payload);
                 payload_add(payload_rta, &block_size, sizeof(uint32_t));
                 payload_add(payload_rta, buffer, block_size);
