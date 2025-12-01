@@ -233,16 +233,15 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
             if (vuelta == 0){
                 //Si no tiene el bit de uso ni el bit de modificado es la página indicada.
                 if (!pagina_a_modificar->uso && !pagina_a_modificar->modificado){
-                    if (ultima_pagina){ // Si es la última avanzo el clock y continuo con el for
-                        memoria->puntero_clock = (marco_actual+1) % n;
-                        //free(pagina_tabla_a_modificar);
-                        continue;
-                    }else{ // si no la elijo el marco como victima
-                        int marco_victima = memoria->puntero_clock;
-                        memoria->puntero_clock = (marco_actual+1) % n;
-                        //free(pagina_tabla_a_modificar);
-                        return marco_victima;   
-                    }                
+                    // si no la elijo el marco como victima
+                    int marco_victima = memoria->puntero_clock;
+                    memoria->puntero_clock = (marco_actual+1) % n;
+                    //free(pagina_tabla_a_modificar);
+                    if (ultima_pagina){ // Si era la última elimino la tabla
+                        list_remove_element(memoria->tabla_paginas,pagina_tabla_a_modificar);
+                        destruir_tabla(pagina_tabla_a_modificar);
+                    }
+                    return marco_victima;   
                 }
                 if (!pagina_a_modificar->uso && pagina_a_modificar->modificado && marco_respaldo == -1){
                     marco_respaldo = marco_actual;
@@ -254,16 +253,13 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
                 if (pagina_a_modificar->uso){
                     pagina_a_modificar->uso = false;                    
                 } else{ // si no elijo el marco como victima
-                    if (ultima_pagina){ // Si es la última avanzo el clock y continuo con el for
-                    memoria->puntero_clock = (marco_actual+1) % n;
-                    //free(pagina_tabla_a_modificar);
-                    continue;
-                    } else{
                     int marco_victima = memoria->puntero_clock;
                     memoria->puntero_clock = (marco_actual+1) % n;
-                    //free(pagina_tabla_a_modificar);
-                    return marco_victima;   
+                    if (ultima_pagina){ // Si era la última elimino la tabla
+                        list_remove_element(memoria->tabla_paginas,pagina_tabla_a_modificar);
+                        destruir_tabla(pagina_tabla_a_modificar);
                     }
+                    return marco_victima;                       
                 }
             }
         }
@@ -274,7 +270,7 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
         memoria->puntero_clock = (marco_respaldo+1) % n;
         return marco_respaldo;
     }
-      
+    
     return -1; // No encontró ninguna página, si pasa debería correr de nuevo el algoritmo
 }
 void mostrar_estado_pagina(t_memoria_interna* memoria){
