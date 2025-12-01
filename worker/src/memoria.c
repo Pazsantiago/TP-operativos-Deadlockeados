@@ -253,16 +253,17 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
             else{
                 if (pagina_a_modificar->uso){
                     pagina_a_modificar->uso = false;                    
-                } 
-                if (ultima_pagina){ // Si es la última avanzo el clock y continuo con el for
+                } else{ // si no elijo el marco como victima
+                    if (ultima_pagina){ // Si es la última avanzo el clock y continuo con el for
                     memoria->puntero_clock = (marco_actual+1) % n;
                     //free(pagina_tabla_a_modificar);
                     continue;
-                }else{ // si no elijo el marco como victima
+                    } else{
                     int marco_victima = memoria->puntero_clock;
                     memoria->puntero_clock = (marco_actual+1) % n;
                     //free(pagina_tabla_a_modificar);
                     return marco_victima;   
+                    }
                 }
             }
         }
