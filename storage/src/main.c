@@ -70,7 +70,7 @@ int crear_nuevo_file(char* file, char* tag){
     char* path = string_from_format("%s/%s/%s", files_path, file, tag);    
     if(ya_existe_el_dir(path)){
         free(path);
-        return FILE_PREEXISTENTE;
+        return FILE_TAG_PREEXISTENTE;
     }
     char* ruta_file = string_from_format("%s/%s", files_path, file);
     mkdir(ruta_file, 0777);
@@ -288,7 +288,7 @@ int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño)
     char* archivo = string_from_format("%s/%s/%s", files_path, file, tag);
     if(!ya_existe_el_dir(archivo)){
         free(archivo);
-        return FILE_INEXISTENTE;
+        return FILE_TAG_INEXISTENTE;
     } 
 
     char* meta = string_from_format("%s/metadata.config", archivo);
@@ -357,13 +357,13 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     if (ya_existe_el_dir(destino_tag)) {
         free(origen_tag); free(origen_lb); free(destino_tag);
         free(destino_dir_file); free(meta_origen);
-        return FILE_PREEXISTENTE;
+        return FILE_TAG_PREEXISTENTE;
     }
 
     if (!ya_existe_el_dir(origen_tag)) {
         free(origen_tag); free(origen_lb); free(destino_tag);
         free(destino_dir_file); free(meta_origen);
-        return FILE_INEXISTENTE;
+        return FILE_TAG_INEXISTENTE;
     }
 
     // crear directorio del file destino si no existe
@@ -452,7 +452,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
 
     if(!ya_existe_el_dir(destino)){
         free(destino);
-        return FILE_INEXISTENTE;
+        return FILE_TAG_INEXISTENTE;
     }
 
     char* meta = string_from_format("%s/metadata.config", destino);
@@ -565,7 +565,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
     char* ruta = string_from_format("%s/%s/%s", files_path, file, tag);
     if(!ya_existe_el_dir(ruta)){
         free(ruta);
-        return FILE_INEXISTENTE;
+        return FILE_TAG_INEXISTENTE;
     }
     char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
     t_config* meta_config = iniciar_config(meta);
@@ -648,7 +648,7 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
     // char* fisico = obtener_path_bloque_fisico_asociado(ruta, &bloq); 
     if(!ya_existe_el_dir(ruta)){
         free(ruta);
-        return FILE_INEXISTENTE;
+        return FILE_TAG_INEXISTENTE;
     }
  
     char* fs = string_from_format("%s:%s", file, tag);
@@ -684,7 +684,7 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
     char* ft_path = string_from_format("%s/%s/%s", files_path, file, tag);
     if(!ya_existe_el_dir(ft_path)){
         free(ft_path);
-        return FILE_INEXISTENTE;
+        return FILE_TAG_INEXISTENTE;
     }
     
     char* bloques_fisicos = string_from_format("%s/%s/%s", files_path, file, tag);
@@ -952,16 +952,11 @@ void* atender_workers(void* s){
             case OP_CREATE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
-                log_info(logger, "Operacion CREATE - Query: %d, File: %s", query_id, file);
                 tag = payload_read_string(pack->payload);
                 
-                log_info(logger, "Operacion CREATE - Query: %d, File: %s, Tag: %s", query_id, file, tag);
-
                 usleep(storage_config.retardo_operacion * 1000);
-                log_info(logger, "Operacion crear file: %d", op);
 
                 op = crear_nuevo_file(file, tag);
-                log_info(logger, "Operacion crear file: %d", op);
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
@@ -995,6 +990,7 @@ void* atender_workers(void* s){
                 if(op == OP_EXITOSA){
                     log_info(logger, "##<%d> - Tag creado <%s>:<%s>", query_id, file, tag_destino);
                 }
+
                 free(file);
                 free(tag_origen);
                 free(file_destino);
@@ -1021,11 +1017,12 @@ void* atender_workers(void* s){
                 payload_read(pack->payload, contenido, block_size); 
                 usleep(storage_config.retardo_operacion * 1000);
                 op = escribir_bloque(query_id, file, tag, bloque, contenido);
-                tam_payload = sizeof(op) + sizeof(block_size);
+                tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
                     log_info(logger, "<%d> - Bloque Lógico Escrito <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
                 }
+
                 free(contenido);
                 break;
             case LEER_BLOQUE:
@@ -1036,16 +1033,14 @@ void* atender_workers(void* s){
                 payload_read(pack->payload, &bloque, sizeof(bloque));
                 usleep(storage_config.retardo_operacion * 1000); 
                 op = leer_bloque(query_id, file, tag, bloque, buffer);
-                
+                tam_payload = sizeof(uint32_t) + sizeof(block_size);
+                payload_rta = payload_create(tam_payload);
+                payload_add(payload_rta, &block_size, sizeof(uint32_t));
+                payload_add(payload_rta, buffer, block_size);
                 if(op == OP_EXITOSA){
                     log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
-                    uint32_t tam_bloque = block_size; 
-                    tam_payload = sizeof(uint32_t) + tam_bloque;
-                    payload_rta = payload_create(tam_payload);
-
-                    payload_add(payload_rta, &tam_bloque, sizeof(uint32_t));
-                    payload_add(payload_rta, buffer, tam_bloque);
                 }
+
                 break; 
             case OP_DELETE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
@@ -1140,15 +1135,15 @@ int main(int argc, char* argv[]) {
     //Se inicia el filesystem
     fs_init();
     
-    crear_nuevo_file("File", "V1:0");
-    truncar_archivo(0, "File", "V1:0", 16);
-    crear_nuevo_file("File", "V1:1");
-    truncar_archivo(0, "File", "V1:1", 16);
-    // tag_de_file(0, "File", "Tag", "Fdes", "Tdes");
-    escribir_bloque(0, "File", "V1:0", 0, "Pepe");
-    escribir_bloque(0, "File", "V1:1", 0, "Pepe");
-    commit_tag(0, "File", "V1:0");
-    commit_tag(0, "File", "V1:1");
+    // crear_nuevo_file("File", "V1:0");
+    // truncar_archivo(0, "File", "V1:0", 16);
+    // crear_nuevo_file("File", "V1:1");
+    // truncar_archivo(0, "File", "V1:1", 16);
+    // // tag_de_file(0, "File", "Tag", "Fdes", "Tdes");
+    // escribir_bloque(0, "File", "V1:0", 0, "Pepe");
+    // escribir_bloque(0, "File", "V1:1", 0, "Pepe");
+    // commit_tag(0, "File", "V1:0");
+    // commit_tag(0, "File", "V1:1");
     // void* buffer = malloc(block_size);
     // leer_bloque(0, "File", "Tag", 0, buffer);
     // log_info(logger, "ESte es el mensaje: %s", (char*)(buffer));

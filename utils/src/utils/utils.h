@@ -71,8 +71,8 @@ typedef enum {
     RESULTADO_LECTURA, //worker le manda a master el resultado de una lectura
     DESALOJO_WORKER,
     DESCONEXION, // El worker le dice a storage que desaloja
-    FILE_INEXISTENTE,
-    FILE_PREEXISTENTE,
+    FILE_TAG_INEXISTENTE,
+    FILE_TAG_PREEXISTENTE,
     ESPACIO_INSUFICIENTE,
     ESCRITURA_NO_PERMITIDA,
     LECTURA_FUERA_DE_LIMITE,

@@ -11,11 +11,11 @@ char* enum_a_string(int op) {
         case OP_EXITOSA:
             return "EXITO";
 
-        case FILE_INEXISTENTE:
-            return "FILE_INEXISTENTE";
+        case FILE_TAG_INEXISTENTE:
+            return "FILE_TAG_INEXISTENTE";
 
-        case FILE_PREEXISTENTE:
-            return "FILE_PREEXISTENTE";
+        case FILE_TAG_PREEXISTENTE:
+            return "FILE_TAG_PREEXISTENTE";
 
         case ESPACIO_INSUFICIENTE:
             return "ESPACIO_INSUFICIENTE";
