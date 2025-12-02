@@ -122,7 +122,6 @@ void* atender_qc(void* s){
     t_qc* qc_actual = crear_referencia_a_qc(id, conexion_con_qc); 
     list_add(qc_conectados, qc_actual);
     log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id); //no lo dice el enuciado pero lo agregamos
-    bool continuar = true;
     while(1){
         paquete_t* pack = recibir_paquete(conexion_con_qc);
 
