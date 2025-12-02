@@ -46,6 +46,7 @@ typedef struct{
     t_pagina* pagina;
 } t_pagina_tabla; // Para el algoritmo de clock
 
+extern t_log* logger;
 extern t_memoria_interna* memoria;
 
 //Crea la memoría recibiendo el tamaño de página y el argoritmo definidos por config

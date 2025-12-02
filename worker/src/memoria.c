@@ -78,7 +78,7 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
             if (victima != NULL && victima->pagina->modificado){
                 respuesta.requiere_flush = true;                
             }
-            free(victima);
+            //free(victima);
         }
         respuesta.marco_victima = marco;   
         
@@ -183,8 +183,10 @@ int buscar_marco_lru(t_memoria_interna* memoria){
             t_pagina* pagina = list_get(tabla->paginas,j);
             if (pagina->presente){
                 if (p_victima == NULL || pagina->tiempo < p_victima->tiempo){
+                    log_info(logger,"NUEVA PAGINA VICTIMA: %d", pagina->numero_pagina);
                     p_victima = pagina; 
-                    cant_paginas_victima = cant_paginas;                   
+                    cant_paginas_victima = cant_paginas;     
+                    marco = p_victima->marco;              
                 }                
             }   
         }        
