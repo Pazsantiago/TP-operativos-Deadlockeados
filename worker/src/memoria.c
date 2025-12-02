@@ -78,7 +78,7 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
             if (victima != NULL && victima->pagina->modificado){
                 respuesta.requiere_flush = true;                
             }
-            free(victima);
+            //free(victima);
         }
         respuesta.marco_victima = marco;   
         
@@ -172,36 +172,29 @@ int buscar_marco_libre(t_memoria_interna* memoria){
 }
 int buscar_marco_lru(t_memoria_interna* memoria){
     t_pagina* p_victima = NULL;
+    t_tabla_paginas* tabla = NULL;
     int marco = -1; 
+    uint32_t cant_paginas_victima = 0;
+
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++){
-        t_tabla_paginas* tabla = list_get(memoria->tabla_paginas,i);
-        uint32_t cant_paginas = paginas_presente(tabla);
-        if (cant_paginas<2){
-            continue; // si es la última página de la tabla no puede ser reemplazada
-        }
+        tabla = list_get(memoria->tabla_paginas,i);
+        uint32_t cant_paginas = paginas_presente(tabla);        
         for (int j = 0; j < list_size(tabla->paginas); j++){
             t_pagina* pagina = list_get(tabla->paginas,j);
             if (pagina->presente){
                 if (p_victima == NULL || pagina->tiempo < p_victima->tiempo){
-                    p_victima = pagina;
-                }
-                
-            }
-            /*if (pagina->presente && (p_victima == NULL || pagina->tiempo < p_victima->tiempo)){
-                p_victima = pagina;
-                //tabla_victima = tabla;
-            }    */        
+                    log_info(logger,"NUEVA PAGINA VICTIMA: %d", pagina->numero_pagina);
+                    p_victima = pagina; 
+                    cant_paginas_victima = cant_paginas;     
+                    marco = p_victima->marco;              
+                }                
+            }   
         }        
     }
-    //Si la memoria está completa con una página de cada tabla va a devolver NULL
-    if (p_victima != NULL){
-        marco = p_victima->marco;
-        //p_victima->presente = false;
-        //p_victima->marco = -1;
-        if (p_victima->modificado){
-            //Hacer el flush al storage
-        }
-    } 
+    if (cant_paginas_victima<2){
+        list_remove_element(memoria->tabla_paginas,tabla);
+        destruir_tabla(tabla);
+    }
     return marco;
     
 }
