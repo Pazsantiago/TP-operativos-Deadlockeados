@@ -205,9 +205,9 @@ void actualizar_referencias_bloque_fisico(uint32_t query_id, char* path_bloque, 
 }
 
 void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, t_list* bloques, int cantidad){
-    char* ruta = string_from_format("%s/%s/%s", files_path, file, tag);
     char* logical_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
-    int index = list_size(bloques) - 1;
+    int index = list_size(bloques) - 1; // 3 --> 0
+    // bloques = [0]; i = 2; cantidad = 3; index = 0
     
     for(int i = 0; i < cantidad; i++){
         char* hard_link = string_from_format("%s/%06d.dat", logical_path, index);
@@ -221,10 +221,8 @@ void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, t_li
         free(removed);
         free(hard_link);
         free(fisico_path);
-    }
-    
+    }    
     free(logical_path);
-    free(ruta);
 }
 
 
@@ -333,8 +331,7 @@ int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño)
     free(meta);
     free(bloques_logicos);
     free(fs);
-    list_remove_and_destroy_element(lista_bloques, 0, free);
-    list_destroy(lista_bloques);
+    list_destroy_and_destroy_elements(lista_bloques, free);
     pthread_mutex_unlock(mutex_fs);
     // list_destroy_and_destroy_elements(lista_bloques, free);
     return OP_EXITOSA;
@@ -1137,6 +1134,7 @@ int main(int argc, char* argv[]) {
     
     // crear_nuevo_file("File", "V1:0");
     // truncar_archivo(0, "File", "V1:0", 16);
+    // truncar_archivo(0, "File", "V1:0", 0);
     // crear_nuevo_file("File", "V1:1");
     // truncar_archivo(0, "File", "V1:1", 16);
     // // tag_de_file(0, "File", "Tag", "Fdes", "Tdes");
