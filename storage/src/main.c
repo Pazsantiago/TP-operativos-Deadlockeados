@@ -901,29 +901,39 @@ void eliminar_worker(t_worker* worker){
     }
 }
 
+void desconectar_worker(t_worker* worker_actual){
+    log_info(logger, "Se desconecta el Worker <%d> - Cantidad de Workers: <%d>", worker_actual->id, list_size(workers_conectados) - 1);
+    eliminar_worker(worker_actual);    
+}
+
 void* atender_workers(void* s){
     int conexion_con_worker = *(int*)s;
     t_worker* worker_actual;
-    bool atender = true;
     uint32_t op;
     uint32_t query_id, bloque; 
     char* file; 
-    char* tag;  
-    while(atender){
+    char* tag;   
+    while(1){
         log_info(logger, "Esperando paquete de WORKER...");
         log_info(logger, "Conexion con WORKER: %d", conexion_con_worker);
         if(worker_actual != NULL){
             log_info(logger, "Worker actual: %d", worker_actual->id);
         }
         paquete_t* pack = recibir_paquete(conexion_con_worker);
-        log_info(logger, "Paquete recibido de WORKER cod_op: %d", pack->cod_op);
-        log_info(logger, "Llego paquete de WORKER...");
 
         if (pack == NULL)
         {
+            if(worker_actual != NULL){
+                desconectar_worker(worker_actual);
+                close(conexion_con_worker);
+                pthread_exit(NULL);
+                break;
+            }
             perror("Error al recibir paquete de WORKER");
             exit(EXIT_FAILURE);
         }
+        log_info(logger, "Paquete recibido de WORKER cod_op: %d", pack->cod_op);
+        log_info(logger, "Llego paquete de WORKER...");
         
         payload_t* payload_rta;
         int tam_payload = 0;
@@ -1052,9 +1062,7 @@ void* atender_workers(void* s){
                 }
                 break;
             case DESCONEXION:
-                log_info(logger, "Se desconecta el Worker <%d> - Cantidad de Workers: <%d>", worker_actual->id, list_size(workers_conectados) - 1);
-                eliminar_worker(worker_actual);
-                atender = false;
+                desconectar_worker(worker_actual);
                 break;
             case NADA:
                 log_error(logger, "Error en el código de la operación");
