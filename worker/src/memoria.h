@@ -3,6 +3,8 @@
 
 #include <utils/utils.h>
 
+extern pthread_mutex_t mutex_memoria;
+extern pthread_mutex_t mutex_log;
 // configuración de la memoria interna
 typedef enum{
     LRU,

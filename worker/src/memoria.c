@@ -38,6 +38,7 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
     t_pagina* pagina = buscar_pagina(tabla, nro_pagina);
     //Si la página no está en la tabla la cargo
     if (pagina == NULL){
+        pthread_mutex_lock(&mutex_memoria);
         pagina = malloc(sizeof(t_pagina));
         pagina->numero_pagina = nro_pagina;
         pagina->presente = false;
@@ -46,12 +47,15 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
         pagina->marco = -1;
         pagina->tiempo = 0;
         list_add(tabla->paginas,pagina);
+        pthread_mutex_unlock(&mutex_memoria);
     }    
     //Si la página está en memoria actualizo su uso y el tiempo (En caso de LRU) retorno la respuesta
     if (pagina != NULL && pagina->presente){
+        pthread_mutex_lock(&mutex_memoria);
         pagina->uso = true;
         pagina->tiempo = (unsigned long)time(NULL); // Para LRU
         respuesta.pagina = pagina;
+        pthread_mutex_unlock(&mutex_memoria);
         return respuesta;
     }
     //En caso de fallo de página
@@ -97,6 +101,7 @@ t_resultado_memoria escribir_memoria(t_memoria_interna* memoria, char* file, cha
     //Si la página está en memoria
     t_pagina* pagina = respuesta.pagina;
     void* destino = memoria->memoria + (pagina->marco * memoria->tam_pagina);
+    pthread_mutex_lock(&mutex_memoria);
     //Limpio la página
     memset(destino, 0, memoria->tam_pagina);
     //Escribo el contenido
@@ -105,6 +110,7 @@ t_resultado_memoria escribir_memoria(t_memoria_interna* memoria, char* file, cha
     pagina->uso = true;
     pagina->modificado = true;
     pagina->tiempo = (unsigned long)time(NULL);
+    pthread_mutex_unlock(&mutex_memoria);
     return respuesta;
 }
 uint32_t paginas_presente(t_tabla_paginas* tabla){
@@ -131,23 +137,28 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
 
     t_pagina* pagina = buscar_pagina(tabla,nro_pagina);
     if (pagina == NULL){
+        pthread_mutex_lock(&mutex_memoria);
         pagina = malloc(sizeof(t_pagina));
         pagina->numero_pagina = nro_pagina;
         pagina->presente = false;
         pagina->marco = -1;
         list_add(tabla->paginas, pagina);
+        pthread_mutex_unlock(&mutex_memoria);
     }
     //limpio la página antes de copiar
     t_pagina_tabla* pagina_tabla_a_reemplazar = buscar_pagina_por_marco(memoria,marco);
     if (pagina_tabla_a_reemplazar != NULL){
         if (pagina_tabla_a_reemplazar->pagina->presente){
+            pthread_mutex_lock(&mutex_memoria);
             pagina_tabla_a_reemplazar->pagina->presente = false;
             pagina_tabla_a_reemplazar->pagina->marco = -1;
+            pthread_mutex_unlock(&mutex_memoria);
             free(pagina_tabla_a_reemplazar); // elimino la estructura auxiliar
         } 
     }
           
     void* destino = memoria->memoria + (marco * memoria->tam_pagina);
+    pthread_mutex_lock(&mutex_memoria);
     memset(destino,0,memoria->tam_pagina);
     //copio hasta el tamaño de página
     memcpy(destino, datos, size <= memoria->tam_pagina ? size: memoria->tam_pagina);
@@ -158,9 +169,11 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
     pagina->modificado = false;
     pagina->tiempo = (unsigned long)time(NULL);
     memoria->marcos_ocupados[marco] = true;
+    pthread_mutex_unlock(&mutex_memoria);
 }
 int buscar_marco_libre(t_memoria_interna* memoria){
     int marco = -1;
+    pthread_mutex_lock(&mutex_memoria);
     for (int i = 0; i < memoria->cant_marcos; i++){
         if (!memoria->marcos_ocupados[i]){
             marco = i;
@@ -168,6 +181,7 @@ int buscar_marco_libre(t_memoria_interna* memoria){
             break;
         }        
     } 
+    pthread_mutex_unlock(&mutex_memoria);
     return marco;   
 }
 int buscar_marco_lru(t_memoria_interna* memoria){
@@ -175,7 +189,7 @@ int buscar_marco_lru(t_memoria_interna* memoria){
     t_tabla_paginas* tabla = NULL;
     int marco = -1; 
     uint32_t cant_paginas_victima = 0;
-
+    pthread_mutex_lock(&mutex_memoria);
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++){
         tabla = list_get(memoria->tabla_paginas,i);
         uint32_t cant_paginas = paginas_presente(tabla);        
@@ -183,7 +197,9 @@ int buscar_marco_lru(t_memoria_interna* memoria){
             t_pagina* pagina = list_get(tabla->paginas,j);
             if (pagina->presente){
                 if (p_victima == NULL || pagina->tiempo < p_victima->tiempo){
+                    pthread_mutex_lock(&mutex_log);
                     log_info(logger,"NUEVA PAGINA VICTIMA: %d", pagina->numero_pagina);
+                    pthread_mutex_unlock(&mutex_log);
                     p_victima = pagina; 
                     cant_paginas_victima = cant_paginas;     
                     marco = p_victima->marco;              
@@ -195,6 +211,7 @@ int buscar_marco_lru(t_memoria_interna* memoria){
         list_remove_element(memoria->tabla_paginas,tabla);
         destruir_tabla(tabla);
     }
+    pthread_mutex_unlock(&mutex_memoria);
     return marco;
     
 }
@@ -234,6 +251,7 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
                         list_remove_element(memoria->tabla_paginas,pagina_tabla_a_modificar);
                         destruir_tabla(pagina_tabla_a_modificar);
                     }
+                    pthread_mutex_unlock(&mutex_memoria);
                     return marco_victima;   
                 }
                 if (!pagina_a_modificar->uso && pagina_a_modificar->modificado && marco_respaldo == -1){
@@ -252,6 +270,7 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
                         list_remove_element(memoria->tabla_paginas,pagina_tabla_a_modificar);
                         destruir_tabla(pagina_tabla_a_modificar);
                     }
+                    pthread_mutex_unlock(&mutex_memoria);
                     return marco_victima;                       
                 }
             }
@@ -261,9 +280,10 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
     }
     if (marco_respaldo != -1){
         memoria->puntero_clock = (marco_respaldo+1) % n;
+        pthread_mutex_unlock(&mutex_memoria);
         return marco_respaldo;
     }
-    
+    pthread_mutex_unlock(&mutex_memoria);
     return -1; // No encontró ninguna página, si pasa debería correr de nuevo el algoritmo
 }
 void mostrar_estado_pagina(t_memoria_interna* memoria){
@@ -282,10 +302,12 @@ void mostrar_estado_pagina(t_memoria_interna* memoria){
 }
 t_tabla_paginas* traer_tabla(t_memoria_interna* memoria, char* file, char* tag){
     //Primero se fija si existe la tabla
+    pthread_mutex_lock(&mutex_memoria);
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++)
     {
         t_tabla_paginas* tabla = list_get(memoria->tabla_paginas,i);
-        if (string_equals_ignore_case(tabla->file,file) && string_equals_ignore_case(tabla->tag,tag)){            
+        if (string_equals_ignore_case(tabla->file,file) && string_equals_ignore_case(tabla->tag,tag)){   
+            pthread_mutex_unlock(&mutex_memoria);         
             return tabla;
         }        
     }
@@ -295,21 +317,25 @@ t_tabla_paginas* traer_tabla(t_memoria_interna* memoria, char* file, char* tag){
     nueva->tag = strdup(tag);
     nueva->paginas = list_create();
     list_add(memoria->tabla_paginas,nueva);
-
+    pthread_mutex_unlock(&mutex_memoria);
     return nueva;
 }
 t_pagina* buscar_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina){
+    pthread_mutex_lock(&mutex_memoria);
     for (int i = 0; i < list_size(tabla->paginas); i++)
     {
         t_pagina* pagina = list_get(tabla->paginas,i);
         if (pagina->numero_pagina == numero_pagina && pagina->presente){
             pagina->tiempo = (unsigned long)time(NULL);
+            pthread_mutex_unlock(&mutex_memoria);
             return pagina;
         }        
-    }  
+    }
+    pthread_mutex_unlock(&mutex_memoria);
     return NULL;
 }
 t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco){    
+    pthread_mutex_lock(&mutex_memoria);
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++){
         t_tabla_paginas* tabla = (t_tabla_paginas*)list_get(memoria->tabla_paginas,i);
         for (int j = 0; j < list_size(tabla->paginas); j++){
@@ -318,15 +344,17 @@ t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco){
                 t_pagina_tabla* pagina_tabla = malloc(sizeof(t_pagina_tabla));
                 pagina_tabla->tabla = tabla;
                 pagina_tabla->pagina = pagina;
+                pthread_mutex_unlock(&mutex_memoria);
                 return pagina_tabla;                        
             }            
         }        
     }
+    pthread_mutex_unlock(&mutex_memoria);
     return NULL; //No debería pasar    
 }
 t_pagina_tabla* obtener_victima_por_marco(t_memoria_interna* memoria, int marco){    
     if (marco == -1) return NULL;
-
+    pthread_mutex_lock(&mutex_memoria);
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++){
         t_tabla_paginas* tabla = (t_tabla_paginas*)list_get(memoria->tabla_paginas,i);
         for (int j = 0; j < list_size(tabla->paginas); j++){
@@ -337,10 +365,12 @@ t_pagina_tabla* obtener_victima_por_marco(t_memoria_interna* memoria, int marco)
                 t_pagina_tabla* pagina_tabla = malloc(sizeof(t_pagina_tabla));
                 pagina_tabla->tabla = tabla;
                 pagina_tabla->pagina = pagina;
+                pthread_mutex_unlock(&mutex_memoria);
                 return pagina_tabla;                        
             }            
         }        
     }
+    pthread_mutex_unlock(&mutex_memoria);
     return NULL; 
 }
 t_algoritmo string_a_enum(char* str){
@@ -352,11 +382,13 @@ t_algoritmo string_a_enum(char* str){
 }
 
 t_tabla_paginas* buscar_tabla_paginas(t_memoria_interna* memoria, char* file, char* tag) {
+    pthread_mutex_lock(&mutex_memoria);
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++) {
         t_tabla_paginas* tabla = list_get(memoria->tabla_paginas, i);
         if (strcmp(tabla->file, file) == 0 && strcmp(tabla->tag, tag) == 0) {
             return tabla;
         }
     }
+    pthread_mutex_unlock(&mutex_memoria);
     return NULL;  // No crea la tabla si no existe, a diferencia de traer_tabla
 }

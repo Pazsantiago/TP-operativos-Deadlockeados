@@ -17,6 +17,7 @@ extern int conexion_storage;
 extern sem_t sem_ejecutar_query;
 extern pthread_mutex_t mutex_desalojo;
 extern pthread_mutex_t mutex_resultado_operacion;
+extern pthread_mutex_t mutex_log;
 
 extern sem_t sem_desalojo;
 extern bool desalojo_pendiente;

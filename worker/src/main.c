@@ -11,6 +11,8 @@ uint32_t pc;
 sem_t sem_ejecutar_query;
 pthread_mutex_t mutex_desalojo;
 pthread_mutex_t mutex_resultado_operacion;
+pthread_mutex_t mutex_memoria;
+pthread_mutex_t mutex_log;
 bool desalojo_pendiente = false;
 uint32_t pc_desalojo = 0;
 uint32_t query_id_actual = 0;
@@ -29,6 +31,8 @@ int main(int argc, char* argv[]) {
 
     pthread_mutex_init(&mutex_desalojo, NULL);
     pthread_mutex_init(&mutex_resultado_operacion, NULL);
+    pthread_mutex_init(&mutex_memoria, NULL);
+    pthread_mutex_init(&mutex_log, NULL);
     sem_init(&sem_ejecutar_query, 0, 0);
 
     load_worker_config(argv[1]);

@@ -29,6 +29,8 @@ extern uint32_t pc;
 extern sem_t sem_ejecutar_query;
 extern pthread_mutex_t mutex_desalojo;
 extern pthread_mutex_t mutex_resultado_operacion;
+extern pthread_mutex_t mutex_memoria;
+extern pthread_mutex_t mutex_log;
 
 extern bool desalojo_pendiente;
 extern uint32_t pc_desalojo;
