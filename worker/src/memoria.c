@@ -79,10 +79,12 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
             }            
             //Si la victima estaba modificada corresponde flush
             t_pagina_tabla* victima = obtener_victima_por_marco(memoria, marco);
-            if (victima != NULL && victima->pagina->modificado){
-                respuesta.requiere_flush = true;                
+            if (victima != NULL) {
+                if (victima->pagina->modificado) {
+                    respuesta.requiere_flush = true;
+                }
+                free(victima); 
             }
-            //free(victima);
         }
         respuesta.marco_victima = marco;   
         
@@ -147,14 +149,14 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
     }
     //limpio la página antes de copiar
     t_pagina_tabla* pagina_tabla_a_reemplazar = buscar_pagina_por_marco(memoria,marco);
-    if (pagina_tabla_a_reemplazar != NULL){
-        if (pagina_tabla_a_reemplazar->pagina->presente){
+    if (pagina_tabla_a_reemplazar != NULL) {
+        if (pagina_tabla_a_reemplazar->pagina->presente) {
             pthread_mutex_lock(&mutex_memoria);
             pagina_tabla_a_reemplazar->pagina->presente = false;
             pagina_tabla_a_reemplazar->pagina->marco = -1;
             pthread_mutex_unlock(&mutex_memoria);
-            free(pagina_tabla_a_reemplazar); // elimino la estructura auxiliar
-        } 
+        }
+        free(pagina_tabla_a_reemplazar); 
     }
           
     void* destino = memoria->memoria + (marco * memoria->tam_pagina);
@@ -248,10 +250,11 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
                     memoria->puntero_clock = (marco_actual+1) % n;
                     //free(pagina_tabla_a_modificar);
                     if (ultima_pagina){ // Si era la última elimino la tabla
-                        list_remove_element(memoria->tabla_paginas,pagina_tabla_a_modificar);
-                        destruir_tabla(pagina_tabla_a_modificar);
+                        list_remove_element(memoria->tabla_paginas,pagina_tabla_a_modificar->tabla);
+                        destruir_tabla(pagina_tabla_a_modificar->tabla);
                     }
-                    pthread_mutex_unlock(&mutex_memoria);
+                    free(pagina_tabla_a_modificar);
+                    
                     return marco_victima;   
                 }
                 if (!pagina_a_modificar->uso && pagina_a_modificar->modificado && marco_respaldo == -1){
@@ -267,23 +270,23 @@ int buscar_marco_clok_m(t_memoria_interna* memoria){
                     int marco_victima = memoria->puntero_clock;
                     memoria->puntero_clock = (marco_actual+1) % n;
                     if (ultima_pagina){ // Si era la última elimino la tabla
-                        list_remove_element(memoria->tabla_paginas,pagina_tabla_a_modificar);
-                        destruir_tabla(pagina_tabla_a_modificar);
+                        list_remove_element(memoria->tabla_paginas,pagina_tabla_a_modificar->tabla);
+                        destruir_tabla(pagina_tabla_a_modificar->tabla);
                     }
-                    pthread_mutex_unlock(&mutex_memoria);
+                    free(pagina_tabla_a_modificar);
                     return marco_victima;                       
                 }
             }
         }
         //avanzo el clock
+        free(pagina_tabla_a_modificar); 
         memoria->puntero_clock = (memoria->puntero_clock+1) % n;          
     }
     if (marco_respaldo != -1){
         memoria->puntero_clock = (marco_respaldo+1) % n;
-        pthread_mutex_unlock(&mutex_memoria);
+
         return marco_respaldo;
     }
-    pthread_mutex_unlock(&mutex_memoria);
     return -1; // No encontró ninguna página, si pasa debería correr de nuevo el algoritmo
 }
 void mostrar_estado_pagina(t_memoria_interna* memoria){
@@ -386,6 +389,7 @@ t_tabla_paginas* buscar_tabla_paginas(t_memoria_interna* memoria, char* file, ch
     for (int i = 0; i < list_size(memoria->tabla_paginas); i++) {
         t_tabla_paginas* tabla = list_get(memoria->tabla_paginas, i);
         if (strcmp(tabla->file, file) == 0 && strcmp(tabla->tag, tag) == 0) {
+            pthread_mutex_unlock(&mutex_memoria);
             return tabla;
         }
     }
