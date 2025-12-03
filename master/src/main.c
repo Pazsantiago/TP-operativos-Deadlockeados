@@ -722,7 +722,6 @@ void* planificador_prioridades(){
             // Ordenamos la cola por prioridad
             list_sort(cola_ready->elements, comparar_prioridades);
             t_query* query_prioritaria = queue_pop(cola_ready);
-            
             if(worker_libre != NULL){
                 pthread_mutex_unlock(&mutex_ready);
                 asignar_a_worker(query_prioritaria, worker_libre);
@@ -751,31 +750,75 @@ void* planificador_prioridades(){
 }
 
 
-t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
-    t_worker* worker_con_menor_prioridad = NULL;
-    int menor_prioridad_encontrada = INT_MAX;
+// t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva){
+//     t_worker* worker_con_menor_prioridad = NULL;
+//     int menor_prioridad_encontrada = INT_MAX;
     
+//     for(int i = 0; i < list_size(workers_conectados); i++){
+//         t_worker* w = list_get(workers_conectados, i);
+//         if(w->estado == OCUPADO){
+//             // Buscamos la query que esta ejecutando el worker
+//             pthread_mutex_lock(&mutex_queries);
+//             for(int j = 0; j < list_size(lista_queries); j++){
+//                 t_query* q = list_get(lista_queries, j);
+//                 if(q->worker_asignado == w->id && q->estado == EXEC){
+//                     // Si la prioridad de la query en ejecucion es mayor que la nueva
+//                     // y es la menor prioridad encontrada hasta ahora, entonces es el candidato
+//                     if(q->prioridad > prioridad_nueva && q->prioridad < menor_prioridad_encontrada){
+//                         worker_con_menor_prioridad = w;
+//                         menor_prioridad_encontrada = q->prioridad;
+//                     }
+//                     break;
+//                 }
+//             }
+//             pthread_mutex_unlock(&mutex_queries);
+//         }
+//     }
+//     return worker_con_menor_prioridad;
+// }
+
+t_worker* buscar_worker_con_menor_prioridad(int prioridad_nueva) {
+
+    // Siempre bloquear en mismo orden para evitar deadlocks
+    // pthread_mutex_lock(&mutex_workers);
+    pthread_mutex_lock(&mutex_queries);
+
+    t_worker* candidato = NULL;
+    int peor_prioridad = INT_MIN;  
+    // Buscamos la PEOR (numéricamente mayor)
+
     for(int i = 0; i < list_size(workers_conectados); i++){
         t_worker* w = list_get(workers_conectados, i);
-        if(w->estado == OCUPADO){
-            // Buscamos la query que esta ejecutando el worker
-            pthread_mutex_lock(&mutex_queries);
-            for(int j = 0; j < list_size(lista_queries); j++){
-                t_query* q = list_get(lista_queries, j);
-                if(q->worker_asignado == w->id && q->estado == EXEC){
-                    // Si la prioridad de la query en ejecucion es mayor que la nueva
-                    // y es la menor prioridad encontrada hasta ahora, entonces es el candidato
-                    if(q->prioridad > prioridad_nueva && q->prioridad < menor_prioridad_encontrada){
-                        worker_con_menor_prioridad = w;
-                        menor_prioridad_encontrada = q->prioridad;
+
+        if(w->estado != OCUPADO)
+            continue;
+
+        // Buscamos la query que está ejecutando este worker
+        for(int j = 0; j < list_size(lista_queries); j++){
+            t_query* q = list_get(lista_queries, j);
+
+            if(q->worker_asignado == w->id && q->estado == EXEC){
+
+                // Ver si podemos desalojar: prioridad actual PEOR que la nueva
+                if(q->prioridad > prioridad_nueva) {
+
+                    // Elegir la peor de todas las desalojables
+                    if(q->prioridad > peor_prioridad) {
+                        peor_prioridad = q->prioridad;
+                        candidato = w;
                     }
-                    break;
                 }
+
+                // Un worker ejecuta una sola query → ya encontramos la suya
+                break;
             }
-            pthread_mutex_unlock(&mutex_queries);
         }
     }
-    return worker_con_menor_prioridad;
+
+    pthread_mutex_unlock(&mutex_queries);
+    // pthread_mutex_unlock(&mutex_workers);
+
+    return candidato;
 }
 
 
@@ -811,6 +854,13 @@ void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva){
         query_a_desalojar->estado = READY;
         query_a_desalojar->worker_asignado = -1;
         query_a_desalojar->tiempo_en_ready = time(NULL);
+        pthread_mutex_lock(&mutex_exec);
+        list_remove_element(cola_exec->elements, query_a_desalojar);
+        pthread_mutex_unlock(&mutex_exec);
+        pthread_mutex_lock(&mutex_ready);
+        queue_push(cola_ready, query_a_desalojar);
+        pthread_mutex_unlock(&mutex_ready);
+        // Esto no deberia entrar a cola_exec???!!!!
         
         // Liberamos el worker
         worker->estado = LIBRE;
@@ -831,7 +881,7 @@ bool comparar_prioridades(void* a, void* b){
     t_query* query_b = (t_query*)b;
     
     // Menor numero = mayor prioridad
-    return query_a->prioridad < query_b->prioridad;
+    return query_a->prioridad <= query_b->prioridad;
 }
 
 // ********************* FIN PLANIFICADOR PIORIDADES *********************
