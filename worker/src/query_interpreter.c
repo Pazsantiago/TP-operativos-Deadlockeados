@@ -222,7 +222,9 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if(!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en CREATE: %s", query_id, file_tag);
+        pthread_mutex_unlock(&mutex_log);
         return;
     }
     pthread_mutex_lock(&mutex_log);
@@ -242,7 +244,9 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
     paquete_t* paquete = crear_paquete(OP_CREATE, payload);
 
     if(enviar_paquete(conexion_storage, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al enviar CREATE a Storage", query_id);
+        pthread_mutex_unlock(&mutex_log);
         payload_destroy(payload);
         liberar_paquete(paquete);
         free(nombre_archivo);
@@ -259,7 +263,9 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if(respuesta == NULL) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: No se recibió respuesta de Storage para CREATE %s:%s", query_id, nombre_archivo, nombre_etiqueta);
+        pthread_mutex_unlock(&mutex_log);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -287,7 +293,9 @@ void instruccion_create(char* file_tag, uint32_t query_id) {
             break;
 
         default:
+            pthread_mutex_lock(&mutex_log);
             log_error(logger, "Query %d: CREATE falló para %s:%s - Código desconocido: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+            pthread_mutex_unlock(&mutex_log);
             break;
     }
 
@@ -305,7 +313,9 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en TRUNCATE: %s", query_id, file_tag);
+        pthread_mutex_unlock(&mutex_log);
         return;
     }
 
@@ -333,7 +343,9 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
 
     paquete_t* paquete = crear_paquete(OP_TRUNCATE, payload);
     if (enviar_paquete(conexion_storage, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al enviar TRUNCATE a Storage", query_id);
+        pthread_mutex_unlock(&mutex_log);
         payload_destroy(payload);
         liberar_paquete(paquete);
         free(nombre_archivo);
@@ -346,8 +358,10 @@ void instruccion_truncate(char* file_tag, int tamanio, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: No se recibió respuesta de Storage para TRUNCATE %s:%s",
                   query_id, nombre_archivo, nombre_etiqueta);
+        pthread_mutex_unlock(&mutex_log);          
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -411,7 +425,9 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en WRITE: %s", query_id, file_tag);
+        pthread_mutex_unlock(&mutex_log);
         return;
     }
 
@@ -454,7 +470,9 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
             void* datos_pagina = solicitar_bloque_storage(nombre_archivo, nombre_etiqueta, pagina_actual, query_id);
 
             if (datos_pagina == NULL) {
+                pthread_mutex_lock(&mutex_log);
                 log_error(logger, "Query %d: Error al obtener bloque del Storage para WRITE", query_id);
+                pthread_mutex_unlock(&mutex_log);
                 free(nombre_archivo);
                 free(nombre_etiqueta);
                 return;
@@ -506,7 +524,9 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
             pagina_actual++;
             offset_actual = 0;  // resetear el offset para las siguientes paginas
         } else {
+            pthread_mutex_lock(&mutex_log);
             log_error(logger, "Query %d: Error al acceder a página en memoria para WRITE", query_id);
+            pthread_mutex_unlock(&mutex_log);
             free(nombre_archivo);
             free(nombre_etiqueta);
             return;
@@ -524,7 +544,9 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en READ: %s", query_id, file_tag);
+        pthread_mutex_unlock(&mutex_log);
         return;
     }
 
@@ -566,7 +588,9 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
             void* datos_pagina = solicitar_bloque_storage(nombre_archivo, nombre_etiqueta, pagina_actual, query_id);
 
             if (datos_pagina == NULL) {
+                pthread_mutex_lock(&mutex_log);
                 log_error(logger, "Query %d: Error al obtener bloque del Storage", query_id);
+                pthread_mutex_unlock(&mutex_log);
                 free(buffer_lectura);
                 free(nombre_archivo);
                 free(nombre_etiqueta);
@@ -622,7 +646,9 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
             pagina_actual++;
             offset_actual = 0; // despues de la primera pagina el offset es 0
         } else {
+            pthread_mutex_lock(&mutex_log);
             log_error(logger, "Query %d: Error al leer página en memoria", query_id);
+            pthread_mutex_unlock(&mutex_log);
             free(buffer_lectura);
             free(nombre_archivo);
             free(nombre_etiqueta);
@@ -655,7 +681,9 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
     
     paquete_t* paquete = crear_paquete(LEER_BLOQUE, payload);
     if (enviar_paquete(conexion_storage, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al solicitar bloque a Storage", query_id);
+        pthread_mutex_unlock(&mutex_log);
         payload_destroy(payload);
         liberar_paquete(paquete);
         return NULL;
@@ -670,7 +698,9 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
     paquete_t* respuesta = recibir_paquete(conexion_storage);
 
     if (respuesta == NULL) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: No se recibió respuesta de Storage (respuesta NULL)", query_id);
+        pthread_mutex_unlock(&mutex_log);
         return NULL;
     }
     
@@ -718,7 +748,9 @@ void* solicitar_bloque_storage(char* file, char* tag, uint32_t nro_bloque, uint3
         pthread_mutex_unlock(&mutex_resultado_operacion);
         return NULL;
     } else {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Storage respondio cod_op desconocido %d para %s:%s (bloque %u)", query_id, respuesta->cod_op, file, tag, nro_bloque);
+        pthread_mutex_unlock(&mutex_log);
         if (respuesta->payload) payload_destroy(respuesta->payload);
         liberar_paquete(respuesta);
         return NULL;
@@ -748,7 +780,9 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
     paquete_t* paquete = crear_paquete(ESCRIBIR_BLOQUE, payload);
     
     if (enviar_paquete(conexion_storage, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al hacer flush a Storage", query_id);
+        pthread_mutex_unlock(&mutex_log);
     }
     
     payload_destroy(payload);
@@ -756,7 +790,9 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
     
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: No se recibió respuesta de Storage para ESCRIBIR_BLOQUE", query_id);
+        pthread_mutex_unlock(&mutex_log); 
         return;
     }
 
@@ -816,8 +852,10 @@ void flush_pagina_a_storage(char* file, char* tag, uint32_t nro_bloque, int marc
             break;
 
         default:
+            pthread_mutex_lock(&mutex_log);    
             log_error(logger, "Query %d: Storage respondió código desconocido %d para ESCRIBIR_BLOQUE %s:%s (bloque %u)",
                       query_id, respuesta->cod_op, file, tag, nro_bloque);
+            pthread_mutex_unlock(&mutex_log);
             break;
     }
 
@@ -846,7 +884,9 @@ void enviar_lectura_a_master(char* file, char* tag, void* contenido, uint32_t ta
     paquete_t* paquete = crear_paquete(RESULTADO_LECTURA, payload);
     
     if (enviar_paquete(conexion_master, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al enviar lectura a Master", query_id);
+        pthread_mutex_unlock(&mutex_log);
     }
     
     payload_destroy(payload);
@@ -860,12 +900,16 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
     char* nombre_etiqueta_destino;
 
     if (!parsear_file_tag(origen, &nombre_archivo_origen, &nombre_etiqueta_origen)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de origen en TAG: %s", query_id, origen);
+        pthread_mutex_unlock(&mutex_log);
         return;
     }
 
     if (!parsear_file_tag(destino, &nombre_archivo_destino, &nombre_etiqueta_destino)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de destino en TAG: %s", query_id, destino);
+        pthread_mutex_unlock(&mutex_log);
         free(nombre_archivo_origen);
         free(nombre_etiqueta_origen);
         return;
@@ -888,7 +932,9 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
 
     paquete_t* paquete = crear_paquete(OP_TAG, payload);
     if (enviar_paquete(conexion_storage, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al enviar TAG a Storage", query_id);
+        pthread_mutex_unlock(&mutex_log);
         payload_destroy(payload);
         liberar_paquete(paquete);
         free(nombre_archivo_origen);
@@ -903,7 +949,9 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: No se recibió respuesta de Storage para TAG", query_id);
+        pthread_mutex_unlock(&mutex_log);
         free(nombre_archivo_origen);
         free(nombre_etiqueta_origen);
         free(nombre_archivo_destino);
@@ -945,11 +993,13 @@ void instruccion_tag(char* origen, char* destino, uint32_t query_id) {
             break;
 
         default:
+            pthread_mutex_lock(&mutex_log);
             log_error(logger, "Query %d: TAG falló para %s:%s -> %s:%s - Código desconocido: %d",
                       query_id,
                       nombre_archivo_origen, nombre_etiqueta_origen,
                       nombre_archivo_destino, nombre_etiqueta_destino,
                       respuesta->cod_op);
+            pthread_mutex_unlock(&mutex_log);
             break;
     }
 
@@ -968,7 +1018,9 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en COMMIT: %s", query_id, file_tag);
+        pthread_mutex_unlock(&mutex_log);
         return;
     }
 
@@ -988,7 +1040,9 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
 
     paquete_t* paquete = crear_paquete(OP_COMMIT, payload);
     if (enviar_paquete(conexion_storage, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al enviar COMMIT a Storage", query_id);
+        pthread_mutex_unlock(&mutex_log);
         payload_destroy(payload);
         liberar_paquete(paquete);
         free(nombre_archivo);
@@ -1001,7 +1055,9 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: No se recibió respuesta de Storage para COMMIT", query_id);
+        pthread_mutex_unlock(&mutex_log);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -1036,7 +1092,9 @@ void instruccion_commit(char* file_tag, uint32_t query_id) {
         pthread_mutex_unlock(&mutex_resultado_operacion);
 
     } else {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: COMMIT falló para %s:%s - Código desconocido: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+        pthread_mutex_unlock(&mutex_log);
     }
 
     // limpiar y salir
@@ -1051,13 +1109,17 @@ void instruccion_flush(char* file_tag, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en FLUSH: %s", query_id, file_tag);
+        pthread_mutex_unlock(&mutex_log);
         return;
     }
 
     t_tabla_paginas* tabla = traer_tabla(memoria, nombre_archivo, nombre_etiqueta);
     if (tabla == NULL) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: No se encontró tabla de páginas para %s:%s en FLUSH", query_id, nombre_archivo, nombre_etiqueta);
+        pthread_mutex_unlock(&mutex_log);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -1095,7 +1157,9 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
     char* nombre_etiqueta;
 
     if (!parsear_file_tag(file_tag, &nombre_archivo, &nombre_etiqueta)) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Formato inválido de ARCHIVO:ETIQUETA en DELETE: %s", query_id, file_tag);
+        pthread_mutex_unlock(&mutex_log);
         return;
     }
     uint32_t tam_payload =
@@ -1111,7 +1175,9 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
 
     paquete_t* paquete = crear_paquete(OP_DELETE, payload);
     if (enviar_paquete(conexion_storage, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al enviar DELETE a Storage", query_id);
+        pthread_mutex_unlock(&mutex_log);
         payload_destroy(payload);
         liberar_paquete(paquete);
         free(nombre_archivo);
@@ -1124,7 +1190,9 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
 
     paquete_t* respuesta = recibir_paquete(conexion_storage);
     if (respuesta == NULL) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: No se recibió respuesta de Storage para DELETE", query_id);
+        pthread_mutex_unlock(&mutex_log);
         free(nombre_archivo);
         free(nombre_etiqueta);
         return;
@@ -1149,7 +1217,9 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
         pthread_mutex_unlock(&mutex_resultado_operacion);
 
     } else {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: DELETE falló para %s:%s - Código: %d", query_id, nombre_archivo, nombre_etiqueta, respuesta->cod_op);
+        pthread_mutex_unlock(&mutex_log);
     }
 
     if (respuesta->payload) payload_destroy(respuesta->payload);
@@ -1166,7 +1236,9 @@ void instruccion_end(uint32_t query_id) {
 
     paquete_t* paquete = crear_paquete(OP_END, payload);
     if (enviar_paquete(conexion_master, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al enviar END a Master", query_id);
+        pthread_mutex_unlock(&mutex_log);
         payload_destroy(payload);
         liberar_paquete(paquete);
         return;
@@ -1232,7 +1304,9 @@ void enviar_error_query_master(uint32_t query_id, uint32_t codigo_error) {
 
     paquete_t* paquete = crear_paquete(FINALIZAR_QUERY_CON_ERROR, payload);
     if (enviar_paquete(conexion_master, paquete) != OK) {
+        pthread_mutex_lock(&mutex_log);
         log_error(logger, "Query %d: Error al enviar el codigo de error a Master", query_id);
+        pthread_mutex_unlock(&mutex_log);
     }
 
     payload_destroy(payload);
