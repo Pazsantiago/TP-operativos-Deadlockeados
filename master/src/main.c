@@ -86,8 +86,8 @@ int main(int argc, char* argv[]) {
         pthread_create(&hilo_planificador_prioridades, NULL, planificador_prioridades, NULL);
         pthread_detach(hilo_planificador_prioridades);
         //Aging
-        pthread_create(&hilo_aging, NULL, hilo_aging_funcion, NULL);
-        pthread_detach(hilo_aging);
+        ///pthread_create(&hilo_aging, NULL, hilo_aging_funcion, NULL);
+        //pthread_detach(hilo_aging);
     } else {
         pthread_mutex_lock(&mutex_logs);
         log_error(logger_de_comunicacion, "Algoritmo de planificacion incorrecto, cerrando Master");
@@ -178,8 +178,9 @@ void* atender_qc(void* s){
                 nueva_query->estado = READY;
                 nueva_query->worker_asignado = -1;
                 nueva_query->program_counter = 0;
-                nueva_query->tiempo_en_ready = time(NULL);
+                //nueva_query->tiempo_en_ready = time(NULL);
                 nueva_query->fue_desalojada = false;
+                nueva_query->vez_en_ready = 1;
 
                 //la asociamos al qc que se conecto
                 qc_actual->query_asociada = nueva_query;
@@ -198,7 +199,17 @@ void* atender_qc(void* s){
 
                 pthread_mutex_lock(&mutex_ready);
                 queue_push(cola_ready, nueva_query);
-                pthread_mutex_unlock(&mutex_ready); //ver posible uso de monitores   
+                pthread_mutex_unlock(&mutex_ready); //ver posible uso de monitores  
+
+                if(strcmp(master_config.algoritmo_planificacion, "PRIORIDADES")== 0){
+                    // SÓLO SI EL ALGO DE PLANIF ES POR PRORIDADES: se crea hilo de aging para la query recien  llegada a ready
+                    t_contexto_aging* contexto = malloc(sizeof(t_contexto_aging));
+                    contexto->query = nueva_query;
+                    contexto->vez_de_entrada = nueva_query->vez_en_ready;
+
+                    pthread_create(&(nueva_query->hilo_aging), NULL, hilo_aging_individual, contexto);
+                    pthread_detach(nueva_query->hilo_aging);
+                } 
 
                 sem_post(&sem_queries_ready);
                 sem_post(&sem_eventos_replanificar);
@@ -300,8 +311,18 @@ void* atender_worker(void* s){
                     if(q->id == query_id && q->estado == READY) {
                         q->program_counter = pc;
                         q->fue_desalojada = true;
-                        q->tiempo_en_ready = time(NULL); // Reiniciar tiempo para aging
-                        break;
+                       // q->tiempo_en_ready = time(NULL); // Reiniciar tiempo para aging
+                        q->vez_en_ready++; // aumenta para que el hilo no se confunda y no le cambie la prioridad a una q que fue a exec y fue desalojada
+
+                    t_contexto_aging* contexto = malloc(sizeof(t_contexto_aging));
+                    contexto->query = q;
+                    contexto->vez_de_entrada = q->vez_en_ready;
+
+                    pthread_create(&(q->hilo_aging), NULL, hilo_aging_individual, contexto);
+                    pthread_detach(q->hilo_aging);
+                 
+                    break;
+
                     }
                 }
                 pthread_mutex_unlock(&mutex_queries);
@@ -853,7 +874,7 @@ void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva){
         // Cambiamos el estado de la query desalojada
         query_a_desalojar->estado = READY;
         query_a_desalojar->worker_asignado = -1;
-        query_a_desalojar->tiempo_en_ready = time(NULL);
+        //query_a_desalojar->tiempo_en_ready = time(NULL);
         pthread_mutex_lock(&mutex_exec);
         list_remove_element(cola_exec->elements, query_a_desalojar);
         pthread_mutex_unlock(&mutex_exec);
@@ -888,7 +909,48 @@ bool comparar_prioridades(void* a, void* b){
 
 // ********************* AGING *********************
 
-void* hilo_aging_funcion(){
+void* hilo_aging_individual(void* puntero_a_contexto){
+    t_contexto_aging* contexto = (t_contexto_aging*)puntero_a_contexto;
+    t_query* q = contexto->query; // el hilo trabaja sobre una query en particular!!
+
+    sleep(master_config.tiempo_aging / 1000);
+
+    if(q == NULL){
+        free(contexto);
+        return NULL;
+    }
+
+    pthread_mutex_lock(&mutex_queries);
+    if(q->estado == READY && q->vez_en_ready == contexto->vez_de_entrada){
+        // chequea que la query siga en READY después de ese tiempo Y que no haya pasado por EXEC entre medio
+
+        if(q->prioridad>0){ //validación para evitar prioridades negativas
+            int prioridad_anterior = q->prioridad; //la guardamos para el log
+            q->prioridad--;
+
+            sem_post(&sem_eventos_replanificar); //reactivar algo de plani
+            pthread_mutex_lock(&mutex_logs);
+            log_info(logger, "\n##<%d> Cambio de prioridad: <%d> - <%d>", 
+                    q->id, prioridad_anterior, q->prioridad);
+            pthread_mutex_unlock(&mutex_logs); 
+
+            // reiniciamos el hilo (suponiendo que la query sigue en ready)
+            t_contexto_aging* siguiente_contexto = malloc(sizeof(t_contexto_aging));
+            siguiente_contexto->query = q; // sigue con la misma query
+            siguiente_contexto->vez_de_entrada = q->vez_en_ready; // acá no tendría sentido aumentar la vez de entrada, sino que tiene que seguir coincidiendo con la query mientras siga en ready
+
+            pthread_create(&(q->hilo_aging), NULL, hilo_aging_individual, siguiente_contexto);
+            pthread_detach(q->hilo_aging);
+
+        }
+    } // si la query se fue a exec (y todavía no volvió) o a exit, no entra en el if y el hilo muere
+
+    pthread_mutex_unlock(&mutex_queries);
+    free(contexto);
+    return NULL;
+}
+
+/*void* hilo_aging_funcion(){
     while(1){
         sleep(master_config.tiempo_aging / 1000); // Convertir ms a segundos
         aplicar_aging();
@@ -928,7 +990,7 @@ void aplicar_aging(){
     pthread_mutex_unlock(&mutex_ready);
     pthread_mutex_unlock(&mutex_queries);
 }
-
+*/
 // ********************* FIN AGING *********************
 
 // ********* FUNCIONES PARA DESCONEXION DEL QC *********
