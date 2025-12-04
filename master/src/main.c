@@ -41,6 +41,7 @@ pthread_mutex_t mutex_logs = PTHREAD_MUTEX_INITIALIZER;
 sem_t sem_queries_ready;
 sem_t sem_workers_libres;
 sem_t sem_eventos_replanificar;
+sem_t se_puede_asignar;
 
 int main(int argc, char* argv[]) {
     
@@ -66,7 +67,7 @@ int main(int argc, char* argv[]) {
     sem_init(&sem_queries_ready, 0, 0);
     sem_init(&sem_workers_libres, 0, 0);
     sem_init(&sem_eventos_replanificar, 0, 0); //mide cambios en cola de ready, workers libres y cambios de prioridad para el planificador prioridades
-    
+    sem_init(&se_puede_asignar, 0, 0);
     //MASTER inicia un servidor que escucha por conexiones de Query Control y WORKER
     master_server = escuchar_conexiones_de("QUERY CONTROL y WORKER", master_config.puerto_escucha, logger_de_comunicacion);
 
@@ -76,8 +77,6 @@ int main(int argc, char* argv[]) {
     // MASTER inicia hilos aparte para la planificacion 
     if (strcmp(master_config.algoritmo_planificacion, "FIFO") == 0) {
         //Fifo
-        pthread_mutex_lock(&mutex_logs);
-        pthread_mutex_unlock(&mutex_logs);
         pthread_create(&hilo_planificador_fifo, NULL, planificador_fifo, NULL);
         pthread_detach(hilo_planificador_fifo);
     } else if (strcmp(master_config.algoritmo_planificacion, "PRIORIDADES") == 0) {
@@ -307,7 +306,20 @@ void* atender_worker(void* s){
                 pthread_mutex_lock(&mutex_queries);
                 for(int i = 0; i < list_size(lista_queries); i++) {
                     t_query* q = list_get(lista_queries, i);
-                    if(q->id == query_id && q->estado == READY) {
+                    if(q->id == query_id && q->estado == EXEC) {
+
+                        // Cambiamos el estado de la query desalojada
+                        q->estado = READY;
+                        q->worker_asignado = -1;
+                        //query_a_desalojar->tiempo_en_ready = time(NULL);
+                        pthread_mutex_lock(&mutex_exec);
+                        list_remove_element(cola_exec->elements, q);
+                        pthread_mutex_unlock(&mutex_exec);
+                        pthread_mutex_lock(&mutex_ready);
+                        queue_push(cola_ready, q);
+                        pthread_mutex_unlock(&mutex_ready);
+                        // Esto no deberia entrar a cola_exec???!!!!
+
                         q->program_counter = pc;
                         q->fue_desalojada = true;
                        // q->tiempo_en_ready = time(NULL); // Reiniciar tiempo para aging
@@ -316,7 +328,8 @@ void* atender_worker(void* s){
                     t_contexto_aging* contexto = malloc(sizeof(t_contexto_aging));
                     contexto->query = q;
                     contexto->vez_de_entrada = q->vez_en_ready;
-
+                    
+                    sem_post(&se_puede_asignar);
                     pthread_create(&(q->hilo_aging), NULL, hilo_aging_individual, contexto);
                     pthread_detach(q->hilo_aging);
                  
@@ -334,8 +347,6 @@ void* atender_worker(void* s){
             }
             case RESULTADO_LECTURA:
             {   
-                pthread_mutex_lock(&mutex_logs);
-                pthread_mutex_unlock(&mutex_logs);
                 int id_query;
                 uint32_t tamanio;
 
@@ -346,20 +357,12 @@ void* atender_worker(void* s){
                 void* contenido = malloc(tamanio);
                 payload_read(pack->payload, contenido, tamanio);
                 
-                pthread_mutex_lock(&mutex_logs);
-                pthread_mutex_unlock(&mutex_logs);
                 pthread_mutex_lock(&mutex_queries);
 
-                pthread_mutex_lock(&mutex_logs);
-                pthread_mutex_unlock(&mutex_logs);
                 t_query* q_asociada = buscar_query_por_id(id_query);
 
-                pthread_mutex_lock(&mutex_logs);
-                pthread_mutex_unlock(&mutex_logs);
                 t_qc* qc_destino = NULL;
 
-                pthread_mutex_lock(&mutex_logs);
-                pthread_mutex_unlock(&mutex_logs);
                 if (q_asociada != NULL) {
                     qc_destino = buscar_qc_asociado(q_asociada);
                 }
@@ -504,9 +507,6 @@ void* atender_worker(void* s){
 
 void* aceptar_conexiones(){
     while(1){
-
-        pthread_mutex_lock(&mutex_logs);
-        pthread_mutex_unlock(&mutex_logs);
         // MASTER espera que QUERY CONTROL o WORKER se conecte
         int conexion_con_modulo = accept(master_server, NULL, NULL);
 
@@ -627,8 +627,6 @@ void liberar_master() {
 
 void* planificador_fifo(){
     while(1){
-        pthread_mutex_lock(&mutex_logs);
-        pthread_mutex_unlock(&mutex_logs);
         
         sem_wait(&sem_queries_ready);
         sem_wait(&sem_workers_libres); //usamos estos dos semáforos para que el planificador corra SÓLO si hay una nueva query en ready o se libera un worker
@@ -724,7 +722,7 @@ void* planificador_prioridades(){
     while(1){
         // Posible opcion, sem_wait(&desalojo); 
         sem_wait(&sem_eventos_replanificar);
-
+        log_info(logger, "paso el semaforo");
         pthread_mutex_lock(&mutex_ready);
         pthread_mutex_lock(&mutex_workers);
 
@@ -860,25 +858,14 @@ void desalojar_query_de_worker(t_worker* worker, t_query* query_nueva){
         payload_destroy(paquete->payload);
         liberar_paquete(paquete);
         
-        // Cambiamos el estado de la query desalojada
-        query_a_desalojar->estado = READY;
-        query_a_desalojar->worker_asignado = -1;
-        //query_a_desalojar->tiempo_en_ready = time(NULL);
-        pthread_mutex_lock(&mutex_exec);
-        list_remove_element(cola_exec->elements, query_a_desalojar);
-        pthread_mutex_unlock(&mutex_exec);
-        pthread_mutex_lock(&mutex_ready);
-        queue_push(cola_ready, query_a_desalojar);
-        pthread_mutex_unlock(&mutex_ready);
-        // Esto no deberia entrar a cola_exec???!!!!
-        
         // Liberamos el worker
         worker->estado = LIBRE;
         worker->query_actual = -1;
         
         // Asignamos la nueva query al worker
+        sem_wait(&se_puede_asignar);
         asignar_a_worker(query_nueva, worker);
-        
+
         pthread_mutex_lock(&mutex_logs);
         log_info(logger, "\n## Se desaloja la Query <%d> (<%d>) del Worker <%d> - Motivo: <%d>",
                  query_a_desalojar->id, query_a_desalojar->prioridad, worker->id, query_nueva->prioridad);
@@ -1060,8 +1047,6 @@ void cancelar_query(t_query* q){
 
 t_query* buscar_query_por_id(int id){
     for(int i = 0; i< list_size(lista_queries); i++){
-        pthread_mutex_lock(&mutex_logs);
-        pthread_mutex_unlock(&mutex_logs);
         t_query* q = list_get(lista_queries, i);
         if(q->id == id) return q; // ver después si unifico de alguna forma estas funciones
     }
