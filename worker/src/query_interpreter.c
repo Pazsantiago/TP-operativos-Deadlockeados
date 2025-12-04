@@ -50,16 +50,8 @@ void atender_master() {
                 pthread_mutex_lock(&mutex_desalojo);
                 desalojo_pendiente = true;
                 query_id_actual = query_id;
-                uint32_t pc_a_mandar = pc_desalojo;
                 pthread_mutex_unlock(&mutex_desalojo);
 
-                payload_t* payload = payload_create(sizeof(uint32_t)*2);
-                payload_add(payload, &query_id, sizeof(query_id));
-                payload_add(payload, &pc_a_mandar, sizeof(pc_a_mandar));  
-                paquete_t* pack = crear_paquete(DESALOJO_WORKER, payload);
-                enviar_paquete(conexion_master, pack);
-                payload_destroy(payload);
-                liberar_paquete(pack);
                 pthread_mutex_lock(&mutex_log);
                 log_info(logger, "## Query %d: Desalojada por pedido del Master", query_id);
                 pthread_mutex_unlock(&mutex_log);
@@ -127,9 +119,19 @@ void ejecutar_query(FILE* archivo, uint32_t pc_inicial, uint32_t query_id) {
         if (desalojo_pendiente && query_id_actual == query_id) {
             pc_desalojo = pc_actual + 1; 
             flush_files_modificados(query_id);
+
+            payload_t* payload = payload_create(sizeof(uint32_t)*2);
+            payload_add(payload, &query_id, sizeof(query_id));
+            payload_add(payload, &pc_desalojo, sizeof(pc_desalojo));
+            paquete_t* pack = crear_paquete(DESALOJO_WORKER, payload);
+            enviar_paquete(conexion_master, pack);
+            payload_destroy(payload);
+            liberar_paquete(pack);
             pthread_mutex_unlock(&mutex_desalojo);
             return; 
         }
+        desalojo_pendiente = false;
+        query_id_actual = -1;
         pthread_mutex_unlock(&mutex_desalojo);
         
         pc_actual++;
