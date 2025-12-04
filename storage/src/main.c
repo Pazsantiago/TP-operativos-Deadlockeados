@@ -14,7 +14,7 @@ void* mappeo_bloques;
 t_bitarray* bitarray_bloques;
 t_dictionary* mutex_por_fs;
 pthread_mutex_t* mutex_bitmap;
-
+pthread_mutex_t mutex_log, mutex_dic_fs, mutex_workers;
 void* esMayor(void* a, void* b) {
     int int_a = *(int*)a;
     int int_b = *(int*)b;
@@ -50,15 +50,18 @@ void crear_hardlink(uint32_t query_id, char* file, char* tag, char* bloque_logic
     link(bloque_fisico, bloque_logico);
     int logico = obtener_numero_de_bloque(bloque_logico);
     int fisico = obtener_numero_de_bloque(bloque_fisico);
+    pthread_mutex_lock(&mutex_log);
     log_info(logger, "##<%d> - <%s>:<%s> Se agregó el hard link del bloque lógico <%d> al bloque físico <%d>", query_id, file, tag, logico, fisico);
-
+    pthread_mutex_unlock(&mutex_log);
 }
 
 void eliminar_hardlink(uint32_t query_id, char* file, char* tag, char* bloque_logico, char* bloque_fisico){
     remove(bloque_logico);
     int logico = obtener_numero_de_bloque(bloque_logico);
     int fisico = obtener_numero_de_bloque(bloque_fisico);
+    pthread_mutex_lock(&mutex_log);
     log_info(logger, "##<%d> - <%s>:<%s> Se elimino el hard link del bloque lógico <%d> al bloque físico <%d>", query_id, file, tag, logico, fisico);
+    pthread_mutex_unlock(&mutex_log);
 }
 
 
@@ -90,7 +93,9 @@ int crear_nuevo_file(char* file, char* tag){
     char* fs = string_from_format("%s:%s", file, tag);
     pthread_mutex_t* mutex_fs = malloc(sizeof(pthread_mutex_t));
     pthread_mutex_init(mutex_fs, NULL);
+    pthread_mutex_lock(&mutex_dic_fs);
     dictionary_put(mutex_por_fs, fs, mutex_fs);
+    pthread_mutex_unlock(&mutex_dic_fs);
     free(fs);
     free(path);
     free(ruta_file);
@@ -141,7 +146,9 @@ t_list* obtener_bloques_logicos_de(char* bloques){
 void deduplicar_bloque_logico(uint32_t query_id, char* file, char* tag, char* logico, char* fisico, char* nuevo_fisico){
     eliminar_hardlink(query_id, file, tag, logico, fisico);
     crear_hardlink(query_id, file, tag, logico, nuevo_fisico);
+    pthread_mutex_lock(&mutex_log);
     log_info(logger, "##<%d> - <%s>:<%s> Bloque Lógico <%d> se reasigna de <%d> a <%d>", query_id, file, tag, obtener_numero_de_bloque(logico), obtener_numero_de_bloque(fisico), obtener_numero_de_bloque(nuevo_fisico));
+    pthread_mutex_unlock(&mutex_log);
 }
 
 //Antes lo hacia asi, hasta que me di cuenta que el BLOCKS de metadata esta ordenado para justamente esto...
@@ -193,12 +200,16 @@ void actualizar_referencias_bloque_fisico(uint32_t query_id, char* path_bloque, 
     stat(path_bloque, &info);
     int referencias = info.st_nlink; // Esto te da la cantidad de hard links al archivo que le pasaste por stat
     pthread_mutex_lock(mutex_bitmap); 
-    if(referencias > 1){
+    if(referencias >= 1){
         bitarray_set_bit(bitarray_bloques, bloque_fisico);
+        pthread_mutex_lock(&mutex_log);
         log_info(logger, "##<%d> - Bloque Físico Reservado - Número de Bloque: <%d>", query_id, bloque_fisico);
+        pthread_mutex_unlock(&mutex_log);
     }else{
         bitarray_clean_bit(bitarray_bloques, bloque_fisico);
+        pthread_mutex_lock(&mutex_log);
         log_info(logger, "##<%d> - Bloque Físico Liberado - Número de Bloque: <%d>", query_id, bloque_fisico);
+        pthread_mutex_unlock(&mutex_log);
     }
     pthread_mutex_unlock(mutex_bitmap);
     msync(mappeo_bloques, map_size, MS_SYNC);
@@ -306,7 +317,9 @@ int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño)
     char* bloques_logicos = string_from_format("%s/logical_blocks", archivo);     
     char* fs = string_from_format("%s:%s", file, tag);
     
+    pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
+    pthread_mutex_unlock(&mutex_dic_fs);
     pthread_mutex_lock(mutex_fs);
     t_list* lista_bloques = obtener_bloques_de(archivo);
 
@@ -373,7 +386,9 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     config_destroy(meta_config_origen);
 
     char* fs_key_origen = string_from_format("%s:%s", file, tag_origen);
+    pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = dictionary_get(mutex_por_fs, fs_key_origen);
+    pthread_mutex_unlock(&mutex_dic_fs);
     pthread_mutex_lock(mutex_fs);
     free(fs_key_origen);
 
@@ -420,7 +435,9 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     pthread_mutex_init(new_mutex, NULL);
 
     char* fs_key_dest = string_from_format("%s:%s", file_destino, tag_destino);
+    pthread_mutex_lock(&mutex_dic_fs);
     dictionary_put(mutex_por_fs, fs_key_dest, new_mutex);
+    pthread_mutex_unlock(&mutex_dic_fs);
     free(fs_key_dest);
 
     // actualizar su metadata BLOCKS
@@ -466,7 +483,9 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     char* origen = string_from_format("%s/%s/%s", files_path, file, tag);
     char* logical_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
     char* fs = string_from_format("%s:%s", file, tag);
+    pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);
+    pthread_mutex_unlock(&mutex_dic_fs);
     pthread_mutex_lock(mutex_fs);
     t_list* bloques = obtener_bloques_de(origen);
 
@@ -476,11 +495,12 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     for(int i = 0; i < list_size(bloques); i++){
         // # ----------- Obtener hash del bloque lógico ------------
         void* buffer = malloc(block_size);
+        memset(buffer, 0, block_size);
         int numero_fisico = *(int*)list_get(bloques, i);
         char* path_logico = string_from_format("%s/%06d.dat", logical_path, i);
         char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, numero_fisico);
         // char* fisico = obtener_path_bloque_fisico_asociado(logico, &bloque);
-        FILE* bloque_fisico = fopen(path_fisico, "r");
+        FILE* bloque_fisico = fopen(path_fisico, "rb");
         fread(buffer, block_size, 1, bloque_fisico);
         fclose(bloque_fisico);
         char *hash_actual = crypto_md5(buffer, block_size);
@@ -546,12 +566,14 @@ int cantidad_de_referencias(char* path){
     return refs;
 }
 
-char* devolver_path_bloque_fisico_libre(){
+char* devolver_path_bloque_fisico_libre(uint32_t query_id){
     pthread_mutex_lock(mutex_bitmap);
     for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
         if(bitarray_test_bit(bitarray_bloques, i) == 0){
+            char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, i);
+            actualizar_referencias_bloque_fisico(query_id, path_fisico, i);
             pthread_mutex_unlock(mutex_bitmap);
-            return string_from_format("%s/block%04d.dat", blocks_path, i);
+            return path_fisico;
         }
     }
     pthread_mutex_unlock(mutex_bitmap);
@@ -571,12 +593,15 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
     if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
         free(ruta);
         free(meta);
+        config_destroy(meta_config);
         return ESCRITURA_NO_PERMITIDA;
     }
-
+    
 
     char* fs = string_from_format("%s:%s", file, tag);   
+    pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs); 
+    pthread_mutex_unlock(&mutex_dic_fs);
     pthread_mutex_lock(mutex_fs);
     t_list* bloques = obtener_bloques_de(ruta);
 
@@ -585,8 +610,9 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         free(ruta);
         free(meta);
         list_destroy_and_destroy_elements(bloques, free);
-        free(fs);
+        free(fs); 
         pthread_mutex_unlock(mutex_fs);
+        config_destroy(meta_config);
         return ESCRITURA_FUERA_DE_LIMITE;
     }
 
@@ -600,11 +626,12 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
     
     char* ruta_logico = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
     if(cantidad_de_referencias(path_fisico) > 2 || indice_fisico_actual == 0){
-        char* nuevo_path = devolver_path_bloque_fisico_libre();
+        char* nuevo_path = devolver_path_bloque_fisico_libre(query_id);
         if(nuevo_path == NULL){
             free(ruta_logico);
             free(path_fisico);            
             free(fs);
+            free(nuevo_path);
             list_destroy_and_destroy_elements(bloques, free);
             pthread_mutex_unlock(mutex_fs);
             return ESPACIO_INSUFICIENTE;
@@ -616,6 +643,9 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         free(replace);
         free(path_fisico);
         path_fisico = strdup(nuevo_path);
+        free(nuevo_path);
+    }else{
+        actualizar_referencias_bloque_fisico(query_id, path_fisico, obtener_numero_de_bloque(path_fisico));    
     }
 
     FILE* f = fopen(path_fisico, "rb+");
@@ -629,7 +659,6 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
 
     char* ruta_meta = string_from_format("%s/%s/%s", files_path, file, tag);
     actualizar_bloques_metadata(ruta_meta, bloques);
-    actualizar_referencias_bloque_fisico(query_id, path_fisico, obtener_numero_de_bloque(path_fisico));    
     free(ruta_logico);
     free(ruta_meta);
     free(path_fisico);
@@ -649,7 +678,9 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
     }
  
     char* fs = string_from_format("%s:%s", file, tag);
+    pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
+    pthread_mutex_unlock(&mutex_dic_fs);
     pthread_mutex_lock(mutex_fs);
     t_list* bloques = obtener_bloques_de(ruta);
     if(bloque_logico >= list_size(bloques)){
@@ -686,7 +717,9 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
     
     char* bloques_fisicos = string_from_format("%s/%s/%s", files_path, file, tag);
     char* fs = string_from_format("%s:%s", file, tag);
+    pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);
+    pthread_mutex_unlock(&mutex_dic_fs);
     pthread_mutex_lock(mutex_fs);
     t_list* lista_bloques = obtener_bloques_de(bloques_fisicos);
     char* logical_path = string_from_format("%s/logical_blocks", bloques_fisicos);
@@ -729,9 +762,6 @@ void inicializar_bitarray(){
     ftruncate(fildes, map_size);
     mappeo_bloques = mmap(NULL, map_size, PROT_WRITE | PROT_READ, MAP_SHARED, fildes, 0); 
     bitarray_bloques = bitarray_create_with_mode(mappeo_bloques, map_size, LSB_FIRST);
-    mutex_por_fs = dictionary_create();
-    mutex_bitmap = malloc(sizeof(pthread_mutex_t));
-    pthread_mutex_init(mutex_bitmap, NULL);
 }
 
 
@@ -747,7 +777,9 @@ void actualizar_diccionario_tag(char* file, char* path){
             pthread_mutex_t* mutex_fs = malloc(sizeof(pthread_mutex_t));
             pthread_mutex_init(mutex_fs, NULL);
             char* fs = string_from_format("%s:%s", file, (char*)entrada->d_name);
+            pthread_mutex_lock(&mutex_dic_fs);
             dictionary_put(mutex_por_fs, fs, mutex_fs); 
+            pthread_mutex_unlock(&mutex_dic_fs);
             free(fs);   
         }
     }    
@@ -782,7 +814,7 @@ void inicializar_bloques_fisicos(){
         ftruncate(sf, block_size);
         if (!f) { perror("fopen"); free(real_block); continue; }
         void* buf = malloc(block_size);
-        memset(buf, '0', block_size); // '0' (0x30) como pide el enunciado
+        memset(buf, 0, block_size); // '0' (0x30) como pide el enunciado
         fwrite(buf, block_size, 1, f);
         fflush(f);
         fclose(f);
@@ -870,10 +902,12 @@ void fs_init(){
 
 
 t_worker* crear_referencia_a_worker(int id, int socket){
+    pthread_mutex_lock(&mutex_workers);
     t_worker* nuevoWorker = malloc(sizeof(t_worker)); 
     nuevoWorker->id = id;
     nuevoWorker->conexion_worker = socket;
     list_add(workers_conectados, nuevoWorker);
+    pthread_mutex_unlock(&mutex_workers);
     return nuevoWorker;
 }
 
@@ -892,6 +926,7 @@ void mandar_resultado_a_worker(int op, int id, int conexion){
 }
 
 void eliminar_worker(t_worker* worker){
+    pthread_mutex_lock(&mutex_workers);
     for(int i = 0; i < list_size(workers_conectados); i++){
         t_worker* w = list_get(workers_conectados, i);
         if(w->id == worker->id){
@@ -899,10 +934,13 @@ void eliminar_worker(t_worker* worker){
             break;
         }
     }
+    pthread_mutex_unlock(&mutex_workers);
 }
 
 void desconectar_worker(t_worker* worker_actual){
+    pthread_mutex_lock(&mutex_log);
     log_info(logger, "Se desconecta el Worker <%d> - Cantidad de Workers: <%d>", worker_actual->id, list_size(workers_conectados) - 1);
+    pthread_mutex_unlock(&mutex_log);
     eliminar_worker(worker_actual);    
 }
 
@@ -914,11 +952,11 @@ void* atender_workers(void* s){
     char* file; 
     char* tag;   
     while(1){
-        log_info(logger, "Esperando paquete de WORKER...");
-        log_info(logger, "Conexion con WORKER: %d", conexion_con_worker);
-        if(worker_actual != NULL){
-            log_info(logger, "Worker actual: %d", worker_actual->id);
-        }
+        // log_info(logger, "Esperando paquete de WORKER...");
+        // log_info(logger, "Conexion con WORKER: %d", conexion_con_worker);
+        // if(worker_actual != NULL){
+             // log_info(logger, "Worker actual: %d", worker_actual->id);
+        // }
         paquete_t* pack = recibir_paquete(conexion_con_worker);
 
         if (pack == NULL)
@@ -929,11 +967,11 @@ void* atender_workers(void* s){
                 pthread_exit(NULL);
                 break;
             }
-            perror("Error al recibir paquete de WORKER");
+            // perror("Error al recibir paquete de WORKER");
             exit(EXIT_FAILURE);
         }
-        log_info(logger, "Paquete recibido de WORKER cod_op: %d", pack->cod_op);
-        log_info(logger, "Llego paquete de WORKER...");
+        // log_info(logger, "Paquete recibido de WORKER cod_op: %d", pack->cod_op);
+        // log_info(logger, "Llego paquete de WORKER...");
         
         payload_t* payload_rta;
         int tam_payload = 0;
@@ -944,7 +982,11 @@ void* atender_workers(void* s){
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
                 worker_actual = crear_referencia_a_worker(id, conexion_con_worker); 
+                pthread_mutex_lock(&mutex_workers);
+                pthread_mutex_lock(&mutex_log);
                 log_info(logger, "##Se conecta el Worker <%d> - Cantidad de Workers: %d", worker_actual->id, list_size(workers_conectados));
+                pthread_mutex_unlock(&mutex_log);
+                pthread_mutex_unlock(&mutex_workers);
                 break;   
 
             case TAM_BLOQUE_STORAGE:
@@ -954,7 +996,6 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op) + sizeof(uint32_t);
                 payload_rta = payload_create(tam_payload);
                 payload_add(payload_rta, &block_size, sizeof(block_size));
-                        log_info(logger, "worker actual: %d", worker_actual->id);
                 break;
             case OP_CREATE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
@@ -967,7 +1008,9 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
+                    pthread_mutex_lock(&mutex_log);
                     log_info(logger, "File Creado: ##<%d> - File Creado <%s>:<%s>", query_id, file, tag);
+                    pthread_mutex_unlock(&mutex_log);
                 }
                 break;
             case OP_TRUNCATE:
@@ -981,7 +1024,9 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
+                    pthread_mutex_lock(&mutex_log);
                     log_info(logger, "##<%d> - File Truncado <%s>:<%s> - Tamaño: <%d>", query_id, file, tag, tamanio);
+                    pthread_mutex_unlock(&mutex_log);
                 }
                 break;
             case OP_TAG:
@@ -995,7 +1040,9 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
+                    pthread_mutex_lock(&mutex_log);
                     log_info(logger, "##<%d> - Tag creado <%s>:<%s>", query_id, file, tag_destino);
+                    pthread_mutex_unlock(&mutex_log);
                 }
 
                 free(file);
@@ -1012,7 +1059,9 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
+                    pthread_mutex_lock(&mutex_log);
                     log_info(logger, "##<%d> - Commit de File:Tag <%s>:<%s>", query_id, file, tag);
+                    pthread_mutex_unlock(&mutex_log);
                 }
                 break; 
             case ESCRIBIR_BLOQUE:
@@ -1027,13 +1076,16 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
+                    pthread_mutex_lock(&mutex_log);
                     log_info(logger, "<%d> - Bloque Lógico Escrito <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
+                    pthread_mutex_unlock(&mutex_log);
                 }
 
                 free(contenido);
                 break;
             case LEER_BLOQUE:
                 buffer = calloc(1,block_size);
+                memset(buffer, 0, block_size);
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
@@ -1045,7 +1097,9 @@ void* atender_workers(void* s){
                 payload_add(payload_rta, &block_size, sizeof(uint32_t));
                 payload_add(payload_rta, buffer, block_size);
                 if(op == OP_EXITOSA){
+                    pthread_mutex_lock(&mutex_log);
                     log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
+                    pthread_mutex_unlock(&mutex_log);
                 }
 
                 break; 
@@ -1058,24 +1112,24 @@ void* atender_workers(void* s){
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
                 if(op == OP_EXITOSA){
+                    pthread_mutex_lock(&mutex_log);
                     log_info(logger, "##<%d> - Tag Eliminado <%s>:<%s>", query_id, file, tag);
+                    pthread_mutex_unlock(&mutex_log);
                 }
                 break;
             case DESCONEXION:
                 desconectar_worker(worker_actual);
                 break;
-            case NADA:
-                log_error(logger, "Error en el código de la operación");
-                break;
             default:
-                log_warning(logger, "Hubo un error con el paquete o la operación elegida");
+                // log_warning(logger, "Hubo un error con el paquete o la operación elegida");
+                exit(EXIT_FAILURE);
                 break;
         }
 
         if(pack->cod_op != MANDAR_ID){
             paquete_t* pack_rta = crear_paquete(op, payload_rta);
             if(enviar_paquete(worker_actual->conexion_worker, pack_rta) != OK){
-                printf("fallo al enviar el paquete a memoria");
+                // printf("fallo al enviar el paquete a memoria");
                 exit(EXIT_FAILURE);
             }
             payload_destroy(pack_rta->payload);
@@ -1100,11 +1154,11 @@ void* aceptar_conexiones_con_worker(){
         conexion_con_worker = esperar_conexion_de(WORKER_CON_STORAGE, storage_server);
 
         if(conexion_con_worker < 0) {
-            log_error(logger_de_comunicacion, "MODULO WORKER NO PUDO CONECTARSE CON STORAGE!");
+            // log_error(logger_de_comunicacion, "MODULO WORKER NO PUDO CONECTARSE CON STORAGE!");
             liberar_storage();
             exit(EXIT_FAILURE);
         }
-        log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON STORAGE EXITOSAMENTE!");       
+        // log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON STORAGE EXITOSAMENTE!");       
         
         //Hilo que se va creando a medida que viene un worker y atiende sus peticiones
         pthread_create(&hilo_peticiones_worker, NULL, atender_workers, &conexion_con_worker);
@@ -1113,12 +1167,22 @@ void* aceptar_conexiones_con_worker(){
     return NULL;
 } 
 
+void inicializar_mutex(){
+    mutex_por_fs = dictionary_create();
+    mutex_bitmap = malloc(sizeof(pthread_mutex_t));
+    pthread_mutex_init(mutex_bitmap, NULL);
+    pthread_mutex_init(&mutex_log, NULL);
+    pthread_mutex_init(&mutex_dic_fs, NULL);
+    pthread_mutex_init(&mutex_workers, NULL);
+}
  
 
 int main(int argc, char* argv[]) {
     
     char* config = argv[1];
     printf("=== INICIANDO STORAGE ===\n"); 
+
+    inicializar_mutex();
 
     //iniciamos variables
     workers_conectados = list_create();
