@@ -53,7 +53,8 @@ void atender_master() {
                 uint32_t pc_a_mandar = pc_desalojo;
                 pthread_mutex_unlock(&mutex_desalojo);
 
-                payload_t* payload = payload_create(sizeof(uint32_t));
+                payload_t* payload = payload_create(sizeof(uint32_t)*2);
+                payload_add(payload, &query_id, sizeof(query_id));
                 payload_add(payload, &pc_a_mandar, sizeof(pc_a_mandar));  
                 paquete_t* pack = crear_paquete(DESALOJO_WORKER, payload);
                 enviar_paquete(conexion_master, pack);
