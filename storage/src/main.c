@@ -14,7 +14,7 @@ void* mappeo_bloques;
 t_bitarray* bitarray_bloques;
 t_dictionary* mutex_por_fs;
 pthread_mutex_t* mutex_bitmap;
-pthread_mutex_t mutex_log, mutex_dic_fs, mutex_workers;
+pthread_mutex_t mutex_log, mutex_dic_fs, mutex_workers, mutex_hashes;
 void* esMayor(void* a, void* b) {
     int int_a = *(int*)a;
     int int_b = *(int*)b;
@@ -144,11 +144,13 @@ t_list* obtener_bloques_logicos_de(char* bloques){
 // }
 
 void deduplicar_bloque_logico(uint32_t query_id, char* file, char* tag, char* logico, char* fisico, char* nuevo_fisico){
+    pthread_mutex_lock(mutex_bitmap); 
     eliminar_hardlink(query_id, file, tag, logico, fisico);
     crear_hardlink(query_id, file, tag, logico, nuevo_fisico);
     pthread_mutex_lock(&mutex_log);
     log_info(logger, "##<%d> - <%s>:<%s> Bloque Lógico <%d> se reasigna de <%d> a <%d>", query_id, file, tag, obtener_numero_de_bloque(logico), obtener_numero_de_bloque(fisico), obtener_numero_de_bloque(nuevo_fisico));
     pthread_mutex_unlock(&mutex_log);
+    pthread_mutex_unlock(mutex_bitmap); 
 }
 
 //Antes lo hacia asi, hasta que me di cuenta que el BLOCKS de metadata esta ordenado para justamente esto...
@@ -200,7 +202,7 @@ void actualizar_referencias_bloque_fisico(uint32_t query_id, char* path_bloque, 
     stat(path_bloque, &info);
     int referencias = info.st_nlink; // Esto te da la cantidad de hard links al archivo que le pasaste por stat
     pthread_mutex_lock(mutex_bitmap); 
-    if(referencias >= 1){
+    if(referencias > 1){
         bitarray_set_bit(bitarray_bloques, bloque_fisico);
         pthread_mutex_lock(&mutex_log);
         log_info(logger, "##<%d> - Bloque Físico Reservado - Número de Bloque: <%d>", query_id, bloque_fisico);
@@ -492,6 +494,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     char* hashes = string_from_format("%s/blocks_hash_index.config", storage_config.punto_montaje);
     
     t_config* hashes_config = iniciar_config(hashes);
+    pthread_mutex_lock(&mutex_hashes);
     for(int i = 0; i < list_size(bloques); i++){
         // # ----------- Obtener hash del bloque lógico ------------
         void* buffer = malloc(block_size);
@@ -506,7 +509,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         char *hash_actual = crypto_md5(buffer, block_size);
         
         // # ----------- Verificar si existe en hashes -------------
-
+        
         if(config_has_property(hashes_config, hash_actual)){
             // bloque_hash no se libera porque es de la memoria interna del config!!!
             char* bloque_hash = config_get_string_value(hashes_config, hash_actual); 
@@ -533,12 +536,12 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
             config_save(hashes_config);
             free(f);
         }
-
         free(path_logico);
         free(path_fisico);
         free(buffer);
         free(hash_actual);
     } 
+    pthread_mutex_unlock(&mutex_hashes);
     
 
     config_set_value(meta_config, "ESTADO", "COMMITED");
@@ -625,7 +628,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
     free(ruta);
     
     char* ruta_logico = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
-    if(cantidad_de_referencias(path_fisico) > 2 || indice_fisico_actual == 0){
+    if(cantidad_de_referencias(path_fisico) > 1){
         char* nuevo_path = devolver_path_bloque_fisico_libre(query_id);
         if(nuevo_path == NULL){
             free(ruta_logico);
@@ -926,7 +929,6 @@ void mandar_resultado_a_worker(int op, int id, int conexion){
 }
 
 void eliminar_worker(t_worker* worker){
-    pthread_mutex_lock(&mutex_workers);
     for(int i = 0; i < list_size(workers_conectados); i++){
         t_worker* w = list_get(workers_conectados, i);
         if(w->id == worker->id){
@@ -934,19 +936,21 @@ void eliminar_worker(t_worker* worker){
             break;
         }
     }
-    pthread_mutex_unlock(&mutex_workers);
 }
 
 void desconectar_worker(t_worker* worker_actual){
+    pthread_mutex_lock(&mutex_workers);
     pthread_mutex_lock(&mutex_log);
     log_info(logger, "Se desconecta el Worker <%d> - Cantidad de Workers: <%d>", worker_actual->id, list_size(workers_conectados) - 1);
     pthread_mutex_unlock(&mutex_log);
     eliminar_worker(worker_actual);    
+    pthread_mutex_unlock(&mutex_workers);
 }
 
 void* atender_workers(void* s){
     int conexion_con_worker = *(int*)s;
-    t_worker* worker_actual;
+    free(s);
+    t_worker* worker_actual = NULL;
     uint32_t op;
     uint32_t query_id, bloque; 
     char* file; 
@@ -1151,7 +1155,8 @@ void* atender_workers(void* s){
 void* aceptar_conexiones_con_worker(){
     while(1){
         // Storage espera que WORKER se conecte
-        conexion_con_worker = esperar_conexion_de(WORKER_CON_STORAGE, storage_server);
+        int* conexion_con_worker = malloc(sizeof(int));
+        *conexion_con_worker = esperar_conexion_de(WORKER_CON_STORAGE, storage_server);
 
         if(conexion_con_worker < 0) {
             // log_error(logger_de_comunicacion, "MODULO WORKER NO PUDO CONECTARSE CON STORAGE!");
@@ -1161,7 +1166,7 @@ void* aceptar_conexiones_con_worker(){
         // log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON STORAGE EXITOSAMENTE!");       
         
         //Hilo que se va creando a medida que viene un worker y atiende sus peticiones
-        pthread_create(&hilo_peticiones_worker, NULL, atender_workers, &conexion_con_worker);
+        pthread_create(&hilo_peticiones_worker, NULL, atender_workers, conexion_con_worker);
         pthread_detach(hilo_peticiones_worker);
     }
     return NULL;
