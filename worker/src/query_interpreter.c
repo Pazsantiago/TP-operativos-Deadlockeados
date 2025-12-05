@@ -1298,7 +1298,9 @@ void flush_files_modificados(uint32_t query_id) {
 }
 
 void enviar_error_query_master(uint32_t query_id, uint32_t codigo_error) {
-    uint32_t tam_payload = sizeof(uint32_t);
+    uint32_t tam_payload = sizeof(uint32_t) + sizeof(uint32_t);
+
+    log_info(logger, "EL error es: %d!!!!", codigo_error);
 
     payload_t* payload = payload_create(tam_payload);
     payload_add(payload, &query_id, sizeof(uint32_t));

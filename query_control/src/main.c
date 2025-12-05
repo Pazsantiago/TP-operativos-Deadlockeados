@@ -131,7 +131,7 @@ int main(int argc, char* argv[]) {
 
             case FINALIZACION_QUERY:
                 int op;
-                payload_read(pack->payload, &op, sizeof(int));
+                payload_read(pack->payload, &op, sizeof(uint32_t));
                 char* motivo = enum_a_string(op);
                 log_info(logger, "## Query Finalizada - <%s>", motivo);
                 ejecutando = false;

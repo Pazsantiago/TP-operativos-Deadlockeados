@@ -574,8 +574,9 @@ char* devolver_path_bloque_fisico_libre(uint32_t query_id){
     for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
         if(bitarray_test_bit(bitarray_bloques, i) == 0){
             char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, i);
-            actualizar_referencias_bloque_fisico(query_id, path_fisico, i);
+            bitarray_set_bit(bitarray_bloques, i);
             pthread_mutex_unlock(mutex_bitmap);
+            actualizar_referencias_bloque_fisico(query_id, path_fisico, i);
             return path_fisico;
         }
     }
@@ -643,6 +644,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         int* n = malloc(sizeof(int));
         *n = obtener_numero_de_bloque(nuevo_path);
         void* replace = list_replace(bloques, bloque_logico, n);
+        actualizar_referencias_bloque_fisico(query_id, nuevo_path, obtener_numero_de_bloque(nuevo_path));  
         free(replace);
         free(path_fisico);
         path_fisico = strdup(nuevo_path);
@@ -817,7 +819,7 @@ void inicializar_bloques_fisicos(){
         ftruncate(sf, block_size);
         if (!f) { perror("fopen"); free(real_block); continue; }
         void* buf = malloc(block_size);
-        memset(buf, 0, block_size); // '0' (0x30) como pide el enunciado
+        memset(buf, 0, block_size); 
         fwrite(buf, block_size, 1, f);
         fflush(f);
         fclose(f);

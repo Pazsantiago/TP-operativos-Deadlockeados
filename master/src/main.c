@@ -33,6 +33,7 @@ pthread_t hilo_planificador_prioridades;
 pthread_t hilo_aging;
 
 //semaforos
+pthread_mutex_t mutex_contador_id = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_queries = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
@@ -104,9 +105,12 @@ int main(int argc, char* argv[]) {
 
 // ********************* SERVER MULTIHILO DE MASTER *********************
 
-t_qc* crear_referencia_a_qc(int id, int socket){
+t_qc* crear_referencia_a_qc(int socket){
     t_qc* nuevo_qc = malloc(sizeof(t_qc)); 
-    nuevo_qc->id = id;
+    pthread_mutex_lock(&mutex_contador_id);
+    nuevo_qc->id = contador_ids_qc;
+    contador_ids_qc++;
+    pthread_mutex_unlock(&mutex_contador_id);
     nuevo_qc->conexion_qc = socket;
     return nuevo_qc;
 }
@@ -122,8 +126,7 @@ t_worker* crear_referencia_a_worker(int id, int socket){
 
 void* atender_qc(void* s){
     int conexion_con_qc = *(int*)s;
-    int id = contador_ids_qc++;
-    t_qc* qc_actual = crear_referencia_a_qc(id, conexion_con_qc);
+    t_qc* qc_actual = crear_referencia_a_qc(conexion_con_qc);
     pthread_mutex_lock(&mutex_qc);
     list_add(qc_conectados, qc_actual);
     pthread_mutex_unlock(&mutex_qc);
@@ -137,13 +140,15 @@ void* atender_qc(void* s){
         {
             // Se desconectó un QC
             if(qc_actual != NULL){
+
+            pthread_mutex_lock(&mutex_workers);
             pthread_mutex_lock(&mutex_logs);    
             log_info(logger, "\n## Desconexión de Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d", 
                             qc_actual->id,
                             qc_actual->query_asociada->prioridad,
                             list_size(workers_conectados));
             pthread_mutex_unlock(&mutex_logs);
-
+            pthread_mutex_unlock(&mutex_workers);
             pthread_mutex_lock(&mutex_queries);
             if(qc_actual->query_asociada != NULL){
                 t_query* q = qc_actual->query_asociada; // chequea query asociada a ese qc
@@ -242,12 +247,14 @@ void* atender_worker(void* s){
         if (pack == NULL)
         {
             if(worker_actual != NULL){
-            pthread_mutex_lock(&mutex_logs);    
+            pthread_mutex_lock(&mutex_workers);    
+            pthread_mutex_lock(&mutex_logs);
             log_info(logger, "\n## Se desconecta el Worker %d - Se finaliza la Query %d - Cantidad total de Workers %d",
                             worker_actual->id,
                             worker_actual->query_actual,
                             list_size(workers_conectados) - 1); //a chequear esto
             pthread_mutex_unlock(&mutex_logs);
+            pthread_mutex_unlock(&mutex_workers);
 
             if(worker_actual->query_actual != -1) {
                 int id_query = worker_actual->query_actual;
@@ -305,7 +312,7 @@ void* atender_worker(void* s){
             {
                 int query_id;
                 uint32_t pc;
-                payload_read(pack->payload, &query_id, sizeof(int));
+                payload_read(pack->payload, &query_id, sizeof(uint32_t));
                 payload_read(pack->payload, &pc, sizeof(uint32_t));
                 
                 // Buscamos la query desalojada o cancelada y actualizamos su PC
@@ -356,7 +363,7 @@ void* atender_worker(void* s){
                 int id_query;
                 uint32_t tamanio;
 
-                payload_read(pack->payload, &id_query, sizeof(int));
+                payload_read(pack->payload, &id_query, sizeof(uint32_t));
                 char* file = payload_read_string(pack->payload);
                 char* tag  = payload_read_string(pack->payload);
                 payload_read(pack->payload, &tamanio, sizeof(uint32_t));
@@ -396,11 +403,11 @@ void* atender_worker(void* s){
             }
             case FINALIZAR_QUERY_CON_ERROR:
             {
-                int id_query;
-                payload_read(pack->payload, &id_query, sizeof(int));
+                uint32_t id_query;
+                payload_read(pack->payload, &id_query, sizeof(uint32_t));
                 uint32_t codigo_error;
                 payload_read(pack->payload, &codigo_error, sizeof(uint32_t));
-
+                log_info(logger, "EL error es: %d!!!!", codigo_error);
                 pthread_mutex_lock(&mutex_queries);
                 t_query* q_asociada = buscar_query_por_id(id_query);
                 t_qc* qc_destino = NULL;
@@ -456,7 +463,7 @@ void* atender_worker(void* s){
             case OP_END:
             {
                 int id_query;
-                payload_read(pack->payload, &id_query, sizeof(int));
+                payload_read(pack->payload, &id_query, sizeof(uint32_t));
 
                 pthread_mutex_lock(&mutex_queries);
                 t_query* q_asociada = buscar_query_por_id(id_query);
@@ -736,7 +743,6 @@ void* planificador_prioridades(){
     while(1){
         // Posible opcion, sem_wait(&desalojo); 
         sem_wait(&sem_eventos_replanificar);
-        log_info(logger, "paso el semaforo");
         pthread_mutex_lock(&mutex_ready);
         pthread_mutex_lock(&mutex_workers);
 

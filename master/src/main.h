@@ -60,7 +60,7 @@ void load_master_config(char* path);
 void liberar_master();
 void destruir_query(void* query_ptr);
 void* aceptar_conexiones();
-t_qc* crear_referencia_a_qc(int id, int socket);
+t_qc* crear_referencia_a_qc(int socket);
 void* atender_qc(void* s);
 t_worker* crear_referencia_a_worker(int id, int socket);
 void* atender_worker(void* s);
