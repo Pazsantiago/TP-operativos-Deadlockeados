@@ -752,13 +752,14 @@ void* planificador_prioridades(){
 
         bool hay_queries_en_ready = !queue_is_empty(cola_ready);
         t_worker* worker_libre = buscar_worker_libre();
-
+        pthread_mutex_unlock(&mutex_workers);
         if(hay_queries_en_ready){
             // Ordenamos la cola por prioridad
             list_sort(cola_ready->elements, comparar_prioridades);
             t_query* query_prioritaria = queue_pop(cola_ready);
             if(worker_libre != NULL){
                 pthread_mutex_unlock(&mutex_ready);
+                pthread_mutex_lock(&mutex_workers);
                 asignar_a_worker(query_prioritaria, worker_libre);
                 pthread_mutex_unlock(&mutex_workers);
             } else { 
@@ -767,17 +768,16 @@ void* planificador_prioridades(){
                 if(worker_con_menor_prioridad != NULL){
                     // Se puede desalojar
                     pthread_mutex_unlock(&mutex_ready);
+                    pthread_mutex_lock(&mutex_workers);
                     desalojar_query_de_worker(worker_con_menor_prioridad, query_prioritaria);
                     pthread_mutex_unlock(&mutex_workers); 
                 } else {
                     // No se puede desalojar, volvemos a ponerla en cola
                     queue_push(cola_ready, query_prioritaria);
                     pthread_mutex_unlock(&mutex_ready);
-                    pthread_mutex_unlock(&mutex_workers);
                 }
             }
         } else {
-            pthread_mutex_unlock(&mutex_workers);
             pthread_mutex_unlock(&mutex_ready);
         }
         
