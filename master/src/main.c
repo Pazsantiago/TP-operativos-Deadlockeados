@@ -181,7 +181,9 @@ void* atender_qc(void* s){
                 
                 //creamos la query
                 t_query* nueva_query = malloc(sizeof(t_query));
+                pthread_mutex_lock(&mutex_contador_id);
                 nueva_query->id = contador_ids_query++;
+                pthread_mutex_unlock(&mutex_contador_id);
                 nueva_query->path = strdup(path_query);
                 nueva_query->prioridad = prioridad;
                 nueva_query->estado = READY;
@@ -407,7 +409,9 @@ void* atender_worker(void* s){
                 payload_read(pack->payload, &id_query, sizeof(uint32_t));
                 uint32_t codigo_error;
                 payload_read(pack->payload, &codigo_error, sizeof(uint32_t));
+                pthread_mutex_lock(&mutex_logs);
                 log_info(logger, "EL error es: %d!!!!", codigo_error);
+                pthread_mutex_unlock(&mutex_logs);
                 pthread_mutex_lock(&mutex_queries);
                 t_query* q_asociada = buscar_query_por_id(id_query);
                 t_qc* qc_destino = NULL;
@@ -680,8 +684,8 @@ void* planificador_fifo(){
             } // en ambos casos libero semáforos (y devuelvo la query a la cola en caso de no poder asignarla)
         }
 
-        pthread_mutex_unlock(&mutex_ready);
         pthread_mutex_unlock(&mutex_workers);
+        pthread_mutex_unlock(&mutex_ready);
 
     }
 }
@@ -773,8 +777,8 @@ void* planificador_prioridades(){
                 }
             }
         } else {
-            pthread_mutex_unlock(&mutex_ready);
             pthread_mutex_unlock(&mutex_workers);
+            pthread_mutex_unlock(&mutex_ready);
         }
         
     }
@@ -908,9 +912,7 @@ bool comparar_prioridades(void* a, void* b){
 void* hilo_aging_individual(void* puntero_a_contexto){
     t_contexto_aging* contexto = (t_contexto_aging*)puntero_a_contexto;
     t_query* q = contexto->query; // el hilo trabaja sobre una query en particular!!
-    log_info(logger, "antes del sleep con el id %d", q->id);
     usleep(master_config.tiempo_aging * 1000); 
-    log_info(logger, "despues del sleep  %d", q->id);
     if(q == NULL){
         free(contexto);
         return NULL;
