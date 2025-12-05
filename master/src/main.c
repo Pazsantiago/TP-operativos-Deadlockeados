@@ -37,6 +37,7 @@ pthread_mutex_t mutex_queries = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ready = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exec = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_workers = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_qc = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_logs = PTHREAD_MUTEX_INITIALIZER;
 sem_t sem_queries_ready;
 sem_t sem_workers_libres;
@@ -122,8 +123,10 @@ t_worker* crear_referencia_a_worker(int id, int socket){
 void* atender_qc(void* s){
     int conexion_con_qc = *(int*)s;
     int id = contador_ids_qc++;
-    t_qc* qc_actual = crear_referencia_a_qc(id, conexion_con_qc); 
+    t_qc* qc_actual = crear_referencia_a_qc(id, conexion_con_qc);
+    pthread_mutex_lock(&mutex_qc);
     list_add(qc_conectados, qc_actual);
+    pthread_mutex_unlock(&mutex_qc);
     pthread_mutex_lock(&mutex_logs);
     log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id); //no lo dice el enuciado pero lo agregamos
     pthread_mutex_unlock(&mutex_logs);
@@ -150,7 +153,10 @@ void* atender_qc(void* s){
                 pthread_mutex_unlock(&mutex_queries);
             }
             close(conexion_con_qc);
+            pthread_mutex_lock(&mutex_qc);
             list_remove_element(qc_conectados, qc_actual);
+            pthread_mutex_unlock(&mutex_qc);
+
             free(qc_actual);
         } else{
             close(conexion_con_qc);
@@ -364,7 +370,10 @@ void* atender_worker(void* s){
                 t_qc* qc_destino = NULL;
 
                 if (q_asociada != NULL) {
+                    pthread_mutex_lock(&mutex_qc);                 
                     qc_destino = buscar_qc_asociado(q_asociada);
+                    pthread_mutex_unlock(&mutex_qc);
+
                 }
                 pthread_mutex_unlock(&mutex_queries);
 
@@ -396,7 +405,10 @@ void* atender_worker(void* s){
                 t_query* q_asociada = buscar_query_por_id(id_query);
                 t_qc* qc_destino = NULL;
                 if (q_asociada != NULL) {
+                    pthread_mutex_lock(&mutex_qc);
                     qc_destino = buscar_qc_asociado(q_asociada);
+                    pthread_mutex_unlock(&mutex_qc);
+
                 }
                 pthread_mutex_unlock(&mutex_queries);
 
@@ -450,7 +462,9 @@ void* atender_worker(void* s){
                 t_query* q_asociada = buscar_query_por_id(id_query);
                 t_qc* qc_destino = NULL;
                 if (q_asociada != NULL) {
+                    pthread_mutex_lock(&mutex_qc);
                     qc_destino = buscar_qc_asociado(q_asociada);
+                    pthread_mutex_unlock(&mutex_qc);
                 }
                 pthread_mutex_unlock(&mutex_queries);
                 
@@ -1054,8 +1068,10 @@ t_query* buscar_query_por_id(int id){
 }
 
 void notificar_desconexion_a_qc(t_query* q){
-
+    pthread_mutex_lock(&mutex_qc);
     t_qc* qc_destino = buscar_qc_asociado(q);
+    pthread_mutex_unlock(&mutex_qc);
+
 
     if (qc_destino != NULL){
         payload_t* payload = payload_create(sizeof(uint32_t));
