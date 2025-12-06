@@ -177,7 +177,6 @@ void* atender_qc(void* s){
                 int prioridad;
                 payload_read(pack->payload, &prioridad, sizeof(int));
 
-                pthread_mutex_lock(&mutex_queries);
                 
                 //creamos la query
                 t_query* nueva_query = malloc(sizeof(t_query));
@@ -192,10 +191,11 @@ void* atender_qc(void* s){
                 //nueva_query->tiempo_en_ready = time(NULL);
                 nueva_query->fue_desalojada = false;
                 nueva_query->vez_en_ready = 1;
-
+                
                 //la asociamos al qc que se conecto
                 qc_actual->query_asociada = nueva_query;
-
+                pthread_mutex_lock(&mutex_queries);
+                
                 list_add(lista_queries, qc_actual->query_asociada);
 
                 pthread_mutex_unlock(&mutex_queries);
@@ -949,12 +949,11 @@ void* hilo_aging_individual(void* puntero_a_contexto){
             siguiente_contexto->query = q; // sigue con la misma query
             siguiente_contexto->vez_de_entrada = q->vez_en_ready; // acá no tendría sentido aumentar la vez de entrada, sino que tiene que seguir coincidiendo con la query mientras siga en ready
 
+
             pthread_create(&(q->hilo_aging), NULL, hilo_aging_individual, siguiente_contexto);
             pthread_detach(q->hilo_aging);
-
-        }
-    } // si la query se fue a exec (y todavía no volvió) o a exit, no entra en el if y el hilo muere
-
+        } 
+    }  // si la query se fue a exec (y todavía no volvió) o a exit, no entra en el if y el hilo muere
     pthread_mutex_unlock(&mutex_queries);
     free(contexto);
     return NULL;
