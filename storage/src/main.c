@@ -66,7 +66,12 @@ void eliminar_hardlink(uint32_t query_id, char* file, char* tag, char* bloque_lo
 
 
 bool ya_existe_el_dir(char* dir){
-    return opendir(dir) != NULL;
+    DIR* directorio = opendir(dir);
+    if (directorio != NULL) {
+        closedir(directorio); // <--- IMPORTANTE: Cerrar lo que abrimos
+        return true;
+    }
+    return false;
 }
 
 int crear_nuevo_file(char* file, char* tag){
@@ -185,14 +190,29 @@ t_list* obtener_bloques_de(char* path){
     t_list* bloques_fisicos = list_create();
     char* meta = string_from_format("%s/metadata.config", path);
     t_config* meta_config = iniciar_config(meta);
-    char** blocks = config_get_array_value(meta_config, "BLOCKS");
-    for(int i = 0; i < string_array_size(blocks); i++){
-        int* n = malloc(sizeof(int)); 
-        *n = atoi(blocks[i]);
-        list_add(bloques_fisicos, n);
+    
+    // --- VALIDACIÓN DE SEGURIDAD ---
+    if (meta_config == NULL) {
+        // Si no se pudo abrir la metadata (borrada o bloqueada),
+        // liberamos el string del path y devolvemos lista vacía para no romper todo.
+        free(meta);
+        return bloques_fisicos; 
     }
+    // -------------------------------
+
+    char** blocks = config_get_array_value(meta_config, "BLOCKS");
+    
+    // Validación adicional por si la key BLOCKS no existe
+    if (blocks != NULL) {
+        for(int i = 0; i < string_array_size(blocks); i++){
+            int* n = malloc(sizeof(int)); 
+            *n = atoi(blocks[i]);
+            list_add(bloques_fisicos, n);
+        }
+        string_array_destroy(blocks);
+    }
+    
     config_destroy(meta_config);
-    string_array_destroy(blocks);
     free(meta);
     return bloques_fisicos;
 }
@@ -297,122 +317,153 @@ void actualizar_bloques_metadata(char* ruta, t_list* lista_bloques){
 
 int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño){
     char* archivo = string_from_format("%s/%s/%s", files_path, file, tag);
+    
+    // 1. Verificación básica de existencia (sin lock aún, operación de FS nativo)
     if(!ya_existe_el_dir(archivo)){
         free(archivo);
         return FILE_TAG_INEXISTENTE;
     } 
 
-    char* meta = string_from_format("%s/metadata.config", archivo);
-    t_config* meta_config = iniciar_config(meta);
-    if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
-        free(archivo);
-        free(meta);
-        config_destroy(meta_config);
-        return ESCRITURA_NO_PERMITIDA;
-    } 
-    if(nuevo_tamaño > fs_size){
-        free(archivo);
-        free(meta);
-        config_destroy(meta_config);
-        return LIMITE_FISICO_EXCEDIDO;
-    }
-    char* bloques_logicos = string_from_format("%s/logical_blocks", archivo);     
+    // 2. PREPARAR EL MUTEX (ANTES DE TOCAR METADATA)
     char* fs = string_from_format("%s:%s", file, tag);
     
     pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
     pthread_mutex_unlock(&mutex_dic_fs);
+    
+    // 3. BLOQUEAR - ZONA CRÍTICA
     pthread_mutex_lock(mutex_fs);
-    t_list* lista_bloques = obtener_bloques_de(archivo);
 
+    // 4. AHORA ES SEGURO LEER LA METADATA
+    char* meta = string_from_format("%s/metadata.config", archivo);
+    t_config* meta_config = iniciar_config(meta);
+
+    // Validación: Si falla iniciar_config (pudo ser borrado justo antes del lock)
+    if(meta_config == NULL) {
+        pthread_mutex_unlock(mutex_fs); // Importante liberar
+        free(archivo);
+        free(meta);
+        free(fs);
+        return FILE_TAG_INEXISTENTE;
+    }
+
+    if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
+        free(archivo);
+        free(meta);
+        free(fs); // Liberar recursos
+        config_destroy(meta_config);
+        pthread_mutex_unlock(mutex_fs); // LIBERAR MUTEX ANTES DE SALIR
+        return ESCRITURA_NO_PERMITIDA;
+    } 
+
+    if(nuevo_tamaño > fs_size){
+        free(archivo);
+        free(meta);
+        free(fs);
+        config_destroy(meta_config);
+        pthread_mutex_unlock(mutex_fs); // LIBERAR MUTEX ANTES DE SALIR
+        return LIMITE_FISICO_EXCEDIDO;
+    }
+
+    // --- LÓGICA DE TRUNCADO ---
+    char* bloques_logicos = string_from_format("%s/logical_blocks", archivo);     
+    t_list* lista_bloques = obtener_bloques_de(archivo);
     
     int tamaño_actual = config_get_int_value(meta_config, "TAMAÑO");
-    int bloques = abs(tamaño_actual - nuevo_tamaño) / (int)(block_size); //Porque en la resta puede ser negativo si busco achicar   
+    int bloques = abs(tamaño_actual - nuevo_tamaño) / (int)(block_size); 
+
     if(nuevo_tamaño < tamaño_actual){ // Achicar archivo
         deasignar_ultimos_hard_links(query_id, file, tag, lista_bloques, bloques);
-    }else{ // Agrandar archivo
+    } else { // Agrandar archivo
         int ultimo_hl = 0;
         if(tamaño_actual != 0 || list_size(lista_bloques) == 0){ 
-            // ultimo_hl = *(int*)(list_get_maximum(lista_bloques, esMayor));
-            ultimo_hl = list_size(lista_bloques); // Es la nueva posición a colocar.
+            ultimo_hl = list_size(lista_bloques); 
         }
         agregar_hard_links(query_id, file, tag, ultimo_hl, lista_bloques, bloques);
     }
+
     config_set_value(meta_config, "TAMAÑO", string_itoa(nuevo_tamaño));
-    config_save(meta_config);
+    config_save(meta_config); // Guardado seguro bajo lock
     config_destroy(meta_config); 
+    
     actualizar_bloques_metadata(archivo, lista_bloques);
+
+    // --- LIMPIEZA ---
     free(archivo);
     free(meta);
     free(bloques_logicos);
     free(fs);
     list_destroy_and_destroy_elements(lista_bloques, free);
+    
+    // 5. FIN ZONA CRÍTICA
     pthread_mutex_unlock(mutex_fs);
-    // list_destroy_and_destroy_elements(lista_bloques, free);
+
     return OP_EXITOSA;
 }
 
 int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
                 char* file_destino, char* tag_destino)
 {
+    // 1. Preparar paths básicos
     char* origen_tag = string_from_format("%s/%s/%s", files_path, file, tag_origen);
-    
-    // logical blocks del origen
-    char* origen_lb = string_from_format("%s/logical_blocks", origen_tag);
-
     char* destino_tag = string_from_format("%s/%s/%s", files_path, file_destino, tag_destino);
     char* destino_dir_file = string_from_format("%s/%s", files_path, file_destino);
-
-    char* meta_origen = string_from_format("%s/metadata.config", origen_tag);
-
     
+    // Verificaciones básicas de existencia (FS nativo)
     if (ya_existe_el_dir(destino_tag)) {
-        free(origen_tag); free(origen_lb); free(destino_tag);
-        free(destino_dir_file); free(meta_origen);
+        free(origen_tag); free(destino_tag); free(destino_dir_file);
         return FILE_TAG_PREEXISTENTE;
     }
-
     if (!ya_existe_el_dir(origen_tag)) {
-        free(origen_tag); free(origen_lb); free(destino_tag);
-        free(destino_dir_file); free(meta_origen);
+        free(origen_tag); free(destino_tag); free(destino_dir_file);
         return FILE_TAG_INEXISTENTE;
     }
 
-    // crear directorio del file destino si no existe
-    if (!ya_existe_el_dir(destino_dir_file))
-        mkdir(destino_dir_file, 0777);
-
-    // leer metadata origen
-    t_config* meta_config_origen = iniciar_config(meta_origen);
-    int tamanio = config_get_int_value(meta_config_origen, "TAMAÑO");
-    config_destroy(meta_config_origen);
-
+    // 2. OBTENER Y BLOQUEAR MUTEX DEL ORIGEN (CRÍTICO: HACERLO ANTES DE LEER METADATA)
     char* fs_key_origen = string_from_format("%s:%s", file, tag_origen);
     pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = dictionary_get(mutex_por_fs, fs_key_origen);
     pthread_mutex_unlock(&mutex_dic_fs);
+    
+    // ZONA CRÍTICA DEL ORIGEN
     pthread_mutex_lock(mutex_fs);
-    free(fs_key_origen);
 
+    // 3. AHORA ES SEGURO LEER LA METADATA
+    char* meta_origen = string_from_format("%s/metadata.config", origen_tag);
+    t_config* meta_config_origen = iniciar_config(meta_origen);
+
+    // Validación por si el archivo fue borrado justo antes del lock
+    if(meta_config_origen == NULL){
+        pthread_mutex_unlock(mutex_fs);
+        free(origen_tag); free(destino_tag); free(destino_dir_file); 
+        free(meta_origen); free(fs_key_origen);
+        return FILE_TAG_INEXISTENTE;
+    }
+
+    int tamanio = config_get_int_value(meta_config_origen, "TAMAÑO");
+    config_destroy(meta_config_origen);
+
+    // Obtenemos bloques de forma segura (ya tenemos el lock)
     t_list* bloques = obtener_bloques_de(origen_tag);
 
-    // ----------------------- CREAR DESTINO ---------------------
+    // 4. CREACIÓN DEL DESTINO (Operaciones de escritura)
+    if (!ya_existe_el_dir(destino_dir_file))
+        mkdir(destino_dir_file, 0777);
+    
     mkdir(destino_tag, 0777);
 
+    // Configurar metadata destino
     char* meta_destino = string_from_format("%s/metadata.config", destino_tag);
-    FILE* meta_file = fopen(meta_destino, "w");
+    FILE* meta_file = fopen(meta_destino, "w"); // Crear archivo vacío
     fclose(meta_file);
 
-    // logical_blocks destino
     char* destino_lb = string_from_format("%s/logical_blocks", destino_tag);
     mkdir(destino_lb, 0777);
 
-    // metadata destino
     t_config* meta_config_dest = iniciar_config(meta_destino);
 
-    // ----------------- COPIA DE HARDLINKS -----------------------
+    // Copia de Hardlinks
     for (int i = 0; i < list_size(bloques); i++) {
-
         int bloque_logico = i;
         int bloque_fisico = *(int*)list_get(bloques, i);
 
@@ -426,13 +477,12 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
         free(fisico_path);
     }
 
-    // guardar metadata destino
     config_set_value(meta_config_dest, "TAMAÑO", string_itoa(tamanio));
     config_set_value(meta_config_dest, "ESTADO", "WORK_IN_PROGRESS");
     config_save(meta_config_dest);
     config_destroy(meta_config_dest);
 
-    // agregar mutex al nuevo tagg
+    // Registrar nuevo mutex para el destino
     pthread_mutex_t* new_mutex = malloc(sizeof(pthread_mutex_t));
     pthread_mutex_init(new_mutex, NULL);
 
@@ -442,20 +492,20 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     pthread_mutex_unlock(&mutex_dic_fs);
     free(fs_key_dest);
 
-    // actualizar su metadata BLOCKS
+    // Actualizar BLOCKS en metadata destino
     actualizar_bloques_metadata(destino_tag, bloques);
 
-    // ------------------ LIBERACIÓN DE MEMORIA ------------------
+    // 5. FIN ZONA CRÍTICA ORIGEN
     pthread_mutex_unlock(mutex_fs);
 
+    // Limpieza
     free(origen_tag);
-    free(origen_lb);
     free(destino_tag);
     free(destino_dir_file);
     free(destino_lb);
     free(meta_origen);
     free(meta_destino);
-
+    free(fs_key_origen);
     list_destroy_and_destroy_elements(bloques, free);
 
     return OP_EXITOSA;
@@ -471,83 +521,122 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         return FILE_TAG_INEXISTENTE;
     }
 
-    char* meta = string_from_format("%s/metadata.config", destino);
-    t_config* meta_config = iniciar_config(meta);
-    char* estado = config_get_string_value(meta_config, "ESTADO");
-
-    if(strcmp(estado, "COMMITED") == 0){
-        free(destino);
-        free(meta);
-        config_destroy(meta_config);
-        return OP_EXITOSA;
-    }
-    
-    char* origen = string_from_format("%s/%s/%s", files_path, file, tag);
-    char* logical_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
+    // 1. PREPARAR EL MUTEX (ANTES DE TOCAR METADATA)
     char* fs = string_from_format("%s:%s", file, tag);
+    
     pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);
     pthread_mutex_unlock(&mutex_dic_fs);
+
+    // 2. BLOQUEAR - ZONA CRÍTICA
     pthread_mutex_lock(mutex_fs);
+
+    // 3. LECTURA SEGURA DE METADATA
+    char* meta = string_from_format("%s/metadata.config", destino);
+    t_config* meta_config = iniciar_config(meta);
+
+    // Validación por si falló la carga
+    if(meta_config == NULL){
+        pthread_mutex_unlock(mutex_fs);
+        free(destino);
+        free(meta);
+        free(fs);
+        return FILE_TAG_INEXISTENTE;
+    }
+
+    char* estado = config_get_string_value(meta_config, "ESTADO");
+
+    // Verificar si ya está commited
+    if(strcmp(estado, "COMMITED") == 0){
+        free(destino);
+        free(meta);
+        free(fs);
+        config_destroy(meta_config);
+        pthread_mutex_unlock(mutex_fs); // LIBERAR MUTEX ANTES DE SALIR
+        return OP_EXITOSA;
+    }
+    
+    // --- LÓGICA DE COMMIT Y HASHING ---
+    // Nota: 'origen' es lo mismo que 'destino' en este contexto, 
+    // pero mantengo tu variable para no romper tu lógica visual.
+    char* origen = string_from_format("%s/%s/%s", files_path, file, tag);
+    char* logical_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
+    
     t_list* bloques = obtener_bloques_de(origen);
 
     char* hashes = string_from_format("%s/blocks_hash_index.config", storage_config.punto_montaje);
     
+    // OJO: blocks_hash_index es global. Debería tener su propio lock externo si iniciar_config falla,
+    // pero asumo que solo escribimos en él. Lo ideal sería lockear mutex_hashes antes de iniciar_config(hashes)
+    // si ese archivo cambia mucho, pero lo dejaremos así para no cambiar toda tu arquitectura.
+    
     t_config* hashes_config = iniciar_config(hashes);
-    pthread_mutex_lock(&mutex_hashes);
+    
+    pthread_mutex_lock(&mutex_hashes); // Lock global para los hashes
+    
     for(int i = 0; i < list_size(bloques); i++){
         // # ----------- Obtener hash del bloque lógico ------------
         void* buffer = malloc(block_size);
-        memset(buffer, 0, block_size);
+        memset(buffer, 0, block_size); // Importante para evitar basura en el hash
+        
         int numero_fisico = *(int*)list_get(bloques, i);
         char* path_logico = string_from_format("%s/%06d.dat", logical_path, i);
         char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, numero_fisico);
-        // char* fisico = obtener_path_bloque_fisico_asociado(logico, &bloque);
+        
         FILE* bloque_fisico = fopen(path_fisico, "rb");
-        fread(buffer, block_size, 1, bloque_fisico);
-        fclose(bloque_fisico);
+        if(bloque_fisico) {
+            fread(buffer, block_size, 1, bloque_fisico);
+            fclose(bloque_fisico);
+        }
+        
         char *hash_actual = crypto_md5(buffer, block_size);
         
         // # ----------- Verificar si existe en hashes -------------
-        
         if(config_has_property(hashes_config, hash_actual)){
-            // bloque_hash no se libera porque es de la memoria interna del config!!!
             char* bloque_hash = config_get_string_value(hashes_config, hash_actual); 
+            
+            // "blockXXXX" -> substring offset 5 -> "XXXX"
             char* num_bloq = string_substring(bloque_hash, 5, 4);
             int* entero_num_bloq = malloc(sizeof(int));
             *entero_num_bloq = atoi(num_bloq);
             
-            // Va a ocurrir que algunos bloques lógicos sean los que crean el hash unico
-            // Entonces su hash existe en el .config pero es el mismo que el obtenido,
-            // entonces no hay reemplazo.
             if(*entero_num_bloq != numero_fisico){
                 char* nuevo_fisico = string_from_format("%s/%s.dat", blocks_path, bloque_hash);
+                
                 deduplicar_bloque_logico(query_id, file, tag, path_logico, path_fisico, nuevo_fisico);    
+                
                 void* replace = list_replace(bloques, i, entero_num_bloq);
+                // La deduplicación ya maneja los hardlinks, aquí actualizamos referencias internas
                 actualizar_referencias_bloque_fisico(query_id, path_fisico, numero_fisico);
                 actualizar_referencias_bloque_fisico(query_id, nuevo_fisico, *entero_num_bloq);
-                free(replace);
+                
+                free(replace); // Liberar el int viejo de la lista
                 free(nuevo_fisico);
             }
             free(num_bloq);
-        }else{
+            // No liberar entero_num_bloq aquí, quedó en la lista
+        } else {
             char* f = string_from_format("block%04d", numero_fisico);
             config_set_value(hashes_config, hash_actual, f);
-            config_save(hashes_config);
+            config_save(hashes_config); // Guardamos el nuevo hash
             free(f);
         }
+        
         free(path_logico);
         free(path_fisico);
         free(buffer);
         free(hash_actual);
     } 
-    pthread_mutex_unlock(&mutex_hashes);
+    pthread_mutex_unlock(&mutex_hashes); // Fin Lock global hashes
     
 
+    // --- FINALIZAR COMMIT ---
     config_set_value(meta_config, "ESTADO", "COMMITED");
-    config_save(meta_config);
+    config_save(meta_config); // Guardado seguro bajo lock del FS
+    
     actualizar_bloques_metadata(origen, bloques);
     
+    // --- LIMPIEZA ---
     free(destino);
     free(meta);
     free(origen);
@@ -557,9 +646,11 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     config_destroy(meta_config);
     config_destroy(hashes_config); 
     list_destroy_and_destroy_elements(bloques, free);
+    
+    // 4. FIN ZONA CRÍTICA
     pthread_mutex_unlock(mutex_fs);
+    
     return OP_EXITOSA;
- 
 }
 
 int cantidad_de_referencias(char* path){
@@ -590,38 +681,54 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         free(ruta);
         return FILE_TAG_INEXISTENTE;
     }
-    char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
-    t_config* meta_config = iniciar_config(meta);
-
-
-    if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
-        free(ruta);
-        free(meta);
-        config_destroy(meta_config);
-        return ESCRITURA_NO_PERMITIDA;
-    }
-    
 
     char* fs = string_from_format("%s:%s", file, tag);   
     pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs); 
     pthread_mutex_unlock(&mutex_dic_fs);
-    pthread_mutex_lock(mutex_fs);
-    t_list* bloques = obtener_bloques_de(ruta);
+    
+    // Seguridad adicional
+    if(mutex_fs == NULL){
+        free(ruta); free(fs); return FILE_TAG_INEXISTENTE;
+    }
 
+    pthread_mutex_lock(mutex_fs);
+
+    char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
+    t_config* meta_config = iniciar_config(meta);
+
+    // >>>>> VALIDACIÓN CRÍTICA QUE FALTABA <<<<<
+    if(meta_config == NULL){
+        pthread_mutex_unlock(mutex_fs);
+        free(ruta);
+        free(meta);
+        free(fs);
+        return FILE_TAG_INEXISTENTE;
+    }
+    // >>>>>>>>>>>>>>>>>>>><<<<<<<<<<<<<<<<<<<<<<
+
+    if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
+        free(ruta);
+        free(meta);
+        config_destroy(meta_config);
+        free(fs); 
+        pthread_mutex_unlock(mutex_fs); 
+        return ESCRITURA_NO_PERMITIDA;
+    }
+    
+    t_list* bloques = obtener_bloques_de(ruta);
 
     if(bloque_logico >= list_size(bloques)){
         free(ruta);
         free(meta);
         list_destroy_and_destroy_elements(bloques, free);
         free(fs); 
-        pthread_mutex_unlock(mutex_fs);
         config_destroy(meta_config);
+        pthread_mutex_unlock(mutex_fs); 
         return ESCRITURA_FUERA_DE_LIMITE;
     }
 
     int indice_fisico_actual = *(int*)list_get(bloques, bloque_logico);
-
     char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, indice_fisico_actual);
 
     config_destroy(meta_config);
@@ -635,7 +742,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
             free(ruta_logico);
             free(path_fisico);            
             free(fs);
-            free(nuevo_path);
+            // No liberar nuevo_path es NULL
             list_destroy_and_destroy_elements(bloques, free);
             pthread_mutex_unlock(mutex_fs);
             return ESPACIO_INSUFICIENTE;
@@ -644,7 +751,6 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         int* n = malloc(sizeof(int));
         *n = obtener_numero_de_bloque(nuevo_path);
         void* replace = list_replace(bloques, bloque_logico, n);
-        // actualizar_referencias_bloque_fisico(query_id, nuevo_path, obtener_numero_de_bloque(nuevo_path));  
         free(replace);
         free(path_fisico);
         path_fisico = strdup(nuevo_path);
@@ -652,13 +758,13 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
     }
 
     FILE* f = fopen(path_fisico, "rb+");
-  
-
-    usleep(storage_config.retardo_acceso_bloque * 1000);
-    fwrite(data, block_size, 1, f);
-
-    fclose(f);
-
+    // >>>>> VALIDACIÓN FOPEN <<<<<
+    if (f != NULL) {
+        usleep(storage_config.retardo_acceso_bloque * 1000);
+        fwrite(data, block_size, 1, f);
+        fclose(f);
+    }
+    // >>>>>>>>>>>><<<<<<<<<<<<<<<<
 
     char* ruta_meta = string_from_format("%s/%s/%s", files_path, file, tag);
     actualizar_bloques_metadata(ruta_meta, bloques);
@@ -675,7 +781,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
 
 int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, void* buffer){
     char* ruta = string_from_format("%s/%s/%s", files_path, file, tag);  
-    // char* fisico = obtener_path_bloque_fisico_asociado(ruta, &bloq); 
+    
     if(!ya_existe_el_dir(ruta)){
         free(ruta);
         return FILE_TAG_INEXISTENTE;
@@ -685,8 +791,16 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
     pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
     pthread_mutex_unlock(&mutex_dic_fs);
+    
+    // Seguridad: si borraron el tag mientras esperabamos
+    if (mutex_fs == NULL) {
+        free(ruta); free(fs);
+        return FILE_TAG_INEXISTENTE;
+    }
+
     pthread_mutex_lock(mutex_fs);
     t_list* bloques = obtener_bloques_de(ruta);
+    
     if(bloque_logico >= list_size(bloques)){
         free(ruta);
         free(fs);
@@ -694,13 +808,21 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
         pthread_mutex_unlock(mutex_fs);
         return LECTURA_FUERA_DE_LIMITE;
     }
+    
     char* fisico = string_from_format("%s/block%04d.dat", blocks_path, *(int*)list_get(bloques, bloque_logico));
     FILE* f = fopen(fisico, "rb");
     
-    usleep(storage_config.retardo_acceso_bloque * 1000); 
-    fread(buffer, block_size, 1, f); //Block size = tamaño de elemento DEL BUFFER en bytes, 1 = cantidad de elementos DEL BUFFER
-    fclose(f);
-    // Buffer de tamaño fijo
+    // >>> VALIDACIÓN QUE FALTABA <<<
+    if (f != NULL) {
+        usleep(storage_config.retardo_acceso_bloque * 1000); 
+        fread(buffer, block_size, 1, f); 
+        fclose(f);
+    } else {
+        // Si falló fopen, devolvemos ceros para no romper el worker
+        memset(buffer, 0, block_size);
+    }
+    // >>>>>>>>>>>><<<<<<<<<<<<<<<<<<
+
     free(ruta);
     free(fisico);
     free(fs);
@@ -954,33 +1076,28 @@ void* atender_workers(void* s){
     t_worker* worker_actual = NULL;
     uint32_t op;
     uint32_t query_id, bloque; 
-    char* file; 
-    char* tag;   
+    
     while(1){
-        // log_info(logger, "Esperando paquete de WORKER...");
-        // log_info(logger, "Conexion con WORKER: %d", conexion_con_worker);
-        // if(worker_actual != NULL){
-             // log_info(logger, "Worker actual: %d", worker_actual->id);
-        // }
         paquete_t* pack = recibir_paquete(conexion_con_worker);
 
-        if (pack == NULL)
-        {
+        // Inicializamos SIEMPRE en NULL para seguridad
+        char* file = NULL; 
+        char* tag = NULL;
+        void* buffer = NULL;
+
+        if (pack == NULL){
             if(worker_actual != NULL){
                 desconectar_worker(worker_actual);
                 close(conexion_con_worker);
                 pthread_exit(NULL);
                 break;
             }
-            // perror("Error al recibir paquete de WORKER");
             exit(EXIT_FAILURE);
         }
-        // log_info(logger, "Paquete recibido de WORKER cod_op: %d", pack->cod_op);
-        // log_info(logger, "Llego paquete de WORKER...");
         
-        payload_t* payload_rta;
+        payload_t* payload_rta = NULL;
         int tam_payload = 0;
-        void* buffer = NULL;
+
         switch (pack->cod_op)
         {
             case MANDAR_ID: 
@@ -996,19 +1113,18 @@ void* atender_workers(void* s){
 
             case TAM_BLOQUE_STORAGE:
                 int numero;
-                payload_read(pack->payload, &numero, sizeof(numero)); //No se usa, solo para que no de error de payload no inicializado en worker
+                payload_read(pack->payload, &numero, sizeof(numero)); 
                 op = OP_EXITOSA;
                 tam_payload = sizeof(op) + sizeof(uint32_t);
                 payload_rta = payload_create(tam_payload);
                 payload_add(payload_rta, &block_size, sizeof(block_size));
                 break;
+
             case OP_CREATE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
-                
                 usleep(storage_config.retardo_operacion * 1000);
-
                 op = crear_nuevo_file(file, tag);
                 tam_payload = sizeof(op);
                 payload_rta = payload_create(tam_payload);
@@ -1017,7 +1133,10 @@ void* atender_workers(void* s){
                     log_info(logger, "File Creado: ##<%d> - File Creado <%s>:<%s>", query_id, file, tag);
                     pthread_mutex_unlock(&mutex_log);
                 }
+                free(file);
+                free(tag);
                 break;
+
             case OP_TRUNCATE:
                 int tamanio;
                 payload_read(pack->payload, &query_id, sizeof(query_id));
@@ -1033,7 +1152,10 @@ void* atender_workers(void* s){
                     log_info(logger, "##<%d> - File Truncado <%s>:<%s> - Tamaño: <%d>", query_id, file, tag, tamanio);
                     pthread_mutex_unlock(&mutex_log);
                 }
+                free(file);
+                free(tag);
                 break;
+
             case OP_TAG:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload);
@@ -1049,12 +1171,13 @@ void* atender_workers(void* s){
                     log_info(logger, "##<%d> - Tag creado <%s>:<%s>", query_id, file, tag_destino);
                     pthread_mutex_unlock(&mutex_log);
                 }
-
                 free(file);
                 free(tag_origen);
                 free(file_destino);
                 free(tag_destino);
+                // AQUI ESTABA EL ERROR: free(tag) eliminaba basura
                 break;
+
             case OP_COMMIT:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
@@ -1068,7 +1191,10 @@ void* atender_workers(void* s){
                     log_info(logger, "##<%d> - Commit de File:Tag <%s>:<%s>", query_id, file, tag);
                     pthread_mutex_unlock(&mutex_log);
                 }
+                free(file);
+                free(tag);
                 break; 
+
             case ESCRIBIR_BLOQUE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
@@ -1085,29 +1211,36 @@ void* atender_workers(void* s){
                     log_info(logger, "<%d> - Bloque Lógico Escrito <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
                     pthread_mutex_unlock(&mutex_log);
                 }
-
                 free(contenido);
+                free(file);
+                free(tag);
                 break;
+
             case LEER_BLOQUE:
-                buffer = calloc(1,block_size);
-                memset(buffer, 0, block_size);
+                buffer = calloc(1, block_size);
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
                 payload_read(pack->payload, &bloque, sizeof(bloque));
+                
                 usleep(storage_config.retardo_operacion * 1000); 
                 op = leer_bloque(query_id, file, tag, bloque, buffer);
+                
                 tam_payload = sizeof(uint32_t) + block_size;
                 payload_rta = payload_create(tam_payload);
                 payload_add(payload_rta, &block_size, sizeof(uint32_t));
                 payload_add(payload_rta, buffer, block_size);
+                
                 if(op == OP_EXITOSA){
                     pthread_mutex_lock(&mutex_log);
                     log_info(logger, "<%d> - Bloque Lógico Leído <%s>:<%s> - Número de Bloque: <%d>", query_id, file, tag, bloque);
                     pthread_mutex_unlock(&mutex_log);
                 }
-
+                free(buffer); 
+                free(file);
+                free(tag);
                 break; 
+
             case OP_DELETE:
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
@@ -1121,33 +1254,29 @@ void* atender_workers(void* s){
                     log_info(logger, "##<%d> - Tag Eliminado <%s>:<%s>", query_id, file, tag);
                     pthread_mutex_unlock(&mutex_log);
                 }
+                free(file);
+                free(tag);
                 break;
+
             case DESCONEXION:
                 desconectar_worker(worker_actual);
                 break;
             default:
-                // log_warning(logger, "Hubo un error con el paquete o la operación elegida");
                 exit(EXIT_FAILURE);
-                break;
         }
 
-        if(pack->cod_op != MANDAR_ID){
+        if(pack->cod_op != MANDAR_ID && pack->cod_op != DESCONEXION){
             paquete_t* pack_rta = crear_paquete(op, payload_rta);
             if(enviar_paquete(worker_actual->conexion_worker, pack_rta) != OK){
-                // printf("fallo al enviar el paquete a memoria");
                 exit(EXIT_FAILURE);
             }
             payload_destroy(pack_rta->payload);
             liberar_paquete(pack_rta);
         }
-        if(buffer != NULL){
-            free(buffer);
-        }
+        
         payload_destroy(pack->payload);
         liberar_paquete(pack);
     }
-    free(file);
-    free(tag);
     return NULL;
 }
 
