@@ -657,35 +657,37 @@ void* planificador_fifo(){
         sem_wait(&sem_workers_libres); //usamos estos dos semáforos para que el planificador corra SÓLO si hay una nueva query en ready o se libera un worker
 
         pthread_mutex_lock(&mutex_ready);
-        pthread_mutex_lock(&mutex_workers);
-
         bool hay_queries_en_ready = !queue_is_empty(cola_ready);
         t_query* q = NULL;
-        t_worker* worker_libre = buscar_worker_libre();
-
-        // primero corrobora que hayan queries esperando y que alguno de los workers esté libre
+        
         if(hay_queries_en_ready){
             q = queue_pop(cola_ready); //ya de por sí funciona con FIFO
         }
+        pthread_mutex_unlock(&mutex_ready);
+
+        pthread_mutex_lock(&mutex_workers);
+        t_worker* worker_libre = buscar_worker_libre();
+
+        // primero corrobora que hayan queries esperando y que alguno de los workers esté libre
 
         if(q != NULL && worker_libre != NULL){
             
             asignar_a_worker(q, worker_libre); // configuraciones correspondientes tanto en la query como en el worker (ej cambios de estados)
-            
+            pthread_mutex_unlock(&mutex_workers);
         } else { // manejo errores x las dudas; casos raros, algún fallo de desconexión entre medio u otra cosa 
-            
+            pthread_mutex_unlock(&mutex_workers);
             if(q != NULL){
+                pthread_mutex_lock(&mutex_ready);
                 queue_push(cola_ready, q);
+                pthread_mutex_unlock(&mutex_ready);
                 sem_post(&sem_queries_ready);
             }
-
+            pthread_mutex_lock(&mutex_workers);
             if(worker_libre != NULL){
                 sem_post(&sem_workers_libres);
             } // en ambos casos libero semáforos (y devuelvo la query a la cola en caso de no poder asignarla)
+            pthread_mutex_unlock(&mutex_workers);
         }
-
-        pthread_mutex_unlock(&mutex_workers);
-        pthread_mutex_unlock(&mutex_ready);
 
     }
 }
@@ -748,39 +750,44 @@ void* planificador_prioridades(){
         // Posible opcion, sem_wait(&desalojo); 
         sem_wait(&sem_eventos_replanificar);
         pthread_mutex_lock(&mutex_ready);
-        pthread_mutex_lock(&mutex_workers);
-
         bool hay_queries_en_ready = !queue_is_empty(cola_ready);
+        pthread_mutex_unlock(&mutex_ready);
+
+        pthread_mutex_lock(&mutex_workers);
         t_worker* worker_libre = buscar_worker_libre();
         pthread_mutex_unlock(&mutex_workers);
+
         if(hay_queries_en_ready){
             // Ordenamos la cola por prioridad
+            pthread_mutex_lock(&mutex_ready);
             list_sort(cola_ready->elements, comparar_prioridades);
             t_query* query_prioritaria = queue_pop(cola_ready);
+            pthread_mutex_unlock(&mutex_ready);
+
+            pthread_mutex_lock(&mutex_workers);
             if(worker_libre != NULL){
-                pthread_mutex_unlock(&mutex_ready);
-                pthread_mutex_lock(&mutex_workers);
                 asignar_a_worker(query_prioritaria, worker_libre);
                 pthread_mutex_unlock(&mutex_workers);
             } else { 
                 // No hay workers libres, verificamos si se puede desalojar
                 t_worker* worker_con_menor_prioridad = buscar_worker_con_menor_prioridad(query_prioritaria->prioridad);
+                pthread_mutex_unlock(&mutex_workers);
+
+                pthread_mutex_lock(&mutex_workers);
                 if(worker_con_menor_prioridad != NULL){
                     // Se puede desalojar
-                    pthread_mutex_unlock(&mutex_ready);
-                    pthread_mutex_lock(&mutex_workers);
                     desalojar_query_de_worker(worker_con_menor_prioridad, query_prioritaria);
                     pthread_mutex_unlock(&mutex_workers); 
                 } else {
+                    pthread_mutex_unlock(&mutex_workers); 
+                    pthread_mutex_lock(&mutex_ready);
                     // No se puede desalojar, volvemos a ponerla en cola
                     queue_push(cola_ready, query_prioritaria);
                     pthread_mutex_unlock(&mutex_ready);
                 }
             }
-        } else {
-            pthread_mutex_unlock(&mutex_ready);
-        }
-        
+        } 
+      
     }
 }
 
