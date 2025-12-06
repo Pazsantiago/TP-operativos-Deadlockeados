@@ -303,10 +303,6 @@ void* atender_worker(void* s){
                 pthread_mutex_lock(&mutex_workers);
                 list_add(workers_conectados, worker_actual);
                 pthread_mutex_unlock(&mutex_workers);
-<<<<<<< HEAD
-=======
-
->>>>>>> refs/remotes/origin/entrega3
                 pthread_mutex_lock(&mutex_logs);
                 log_info(logger, "\n## Se conecta el Worker %d - Cantidad total de Workers: %d",
                          worker_actual->id, 
