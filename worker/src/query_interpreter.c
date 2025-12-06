@@ -1232,7 +1232,6 @@ void instruccion_delete(char* file_tag, uint32_t query_id) {
 
 
 void instruccion_end(uint32_t query_id) {
-    flush_files_modificados(query_id); //TODO: ver si va aca el flush
     payload_t* payload = payload_create(sizeof(uint32_t));
     payload_add(payload, &query_id, sizeof(uint32_t));
 

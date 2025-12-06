@@ -432,7 +432,7 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     config_save(meta_config_dest);
     config_destroy(meta_config_dest);
 
-    // agregar mutex al nuevo tag
+    // agregar mutex al nuevo tagg
     pthread_mutex_t* new_mutex = malloc(sizeof(pthread_mutex_t));
     pthread_mutex_init(new_mutex, NULL);
 
@@ -573,10 +573,10 @@ char* devolver_path_bloque_fisico_libre(uint32_t query_id){
     pthread_mutex_lock(mutex_bitmap);
     for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
         if(bitarray_test_bit(bitarray_bloques, i) == 0){
-            char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, i);
             bitarray_set_bit(bitarray_bloques, i);
+            msync(mappeo_bloques, map_size, MS_SYNC);
+            char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, i);
             pthread_mutex_unlock(mutex_bitmap);
-            actualizar_referencias_bloque_fisico(query_id, path_fisico, i);
             return path_fisico;
         }
     }
@@ -644,13 +644,11 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         int* n = malloc(sizeof(int));
         *n = obtener_numero_de_bloque(nuevo_path);
         void* replace = list_replace(bloques, bloque_logico, n);
-        actualizar_referencias_bloque_fisico(query_id, nuevo_path, obtener_numero_de_bloque(nuevo_path));  
+        // actualizar_referencias_bloque_fisico(query_id, nuevo_path, obtener_numero_de_bloque(nuevo_path));  
         free(replace);
         free(path_fisico);
         path_fisico = strdup(nuevo_path);
         free(nuevo_path);
-    }else{
-        actualizar_referencias_bloque_fisico(query_id, path_fisico, obtener_numero_de_bloque(path_fisico));    
     }
 
     FILE* f = fopen(path_fisico, "rb+");
@@ -664,6 +662,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
 
     char* ruta_meta = string_from_format("%s/%s/%s", files_path, file, tag);
     actualizar_bloques_metadata(ruta_meta, bloques);
+    actualizar_referencias_bloque_fisico(query_id, path_fisico, obtener_numero_de_bloque(path_fisico));    
     free(ruta_logico);
     free(ruta_meta);
     free(path_fisico);
