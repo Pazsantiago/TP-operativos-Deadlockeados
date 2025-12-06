@@ -819,7 +819,7 @@ void inicializar_bloques_fisicos(){
         ftruncate(sf, block_size);
         if (!f) { perror("fopen"); free(real_block); continue; }
         void* buf = malloc(block_size);
-        memset(buf, 0, block_size); 
+        memset(buf, '0', block_size); 
         fwrite(buf, block_size, 1, f);
         fflush(f);
         fclose(f);
