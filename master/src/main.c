@@ -9,7 +9,7 @@ t_log* logger;
 t_log* logger_de_comunicacion;
 
 //sockets
-int master_server, conexion_con_qc, conexion_con_worker;
+int master_server, conexion_con_qc;
 
 // contadores de ids
 int contador_ids_query = 0;
@@ -126,6 +126,7 @@ t_worker* crear_referencia_a_worker(int id, int socket){
 
 void* atender_qc(void* s){
     int conexion_con_qc = *(int*)s;
+    free(s);
     t_qc* qc_actual = crear_referencia_a_qc(conexion_con_qc);
     pthread_mutex_lock(&mutex_qc);
     list_add(qc_conectados, qc_actual);
@@ -177,11 +178,12 @@ void* atender_qc(void* s){
                 int prioridad;
                 payload_read(pack->payload, &prioridad, sizeof(int));
 
-                pthread_mutex_lock(&mutex_queries);
                 
                 //creamos la query
                 t_query* nueva_query = malloc(sizeof(t_query));
+                pthread_mutex_lock(&mutex_contador_id);
                 nueva_query->id = contador_ids_query++;
+                pthread_mutex_unlock(&mutex_contador_id);
                 nueva_query->path = strdup(path_query);
                 nueva_query->prioridad = prioridad;
                 nueva_query->estado = READY;
@@ -194,9 +196,10 @@ void* atender_qc(void* s){
                 //la asociamos al qc que se conecto
                 qc_actual->query_asociada = nueva_query;
 
+                pthread_mutex_lock(&mutex_queries);
                 list_add(lista_queries, qc_actual->query_asociada);
-
                 pthread_mutex_unlock(&mutex_queries);
+
 
                 pthread_mutex_lock(&mutex_logs);
                 log_info(logger,"\n## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado:%d - Nivel multiprocesamiento: %d",
@@ -238,6 +241,7 @@ void* atender_qc(void* s){
 
 void* atender_worker(void* s){
     int conexion_con_worker = *(int*)s;
+    free(s);
     t_worker* worker_actual = NULL;
 
     while(1){
@@ -260,8 +264,9 @@ void* atender_worker(void* s){
                 int id_query = worker_actual->query_actual;
 
                 // Busco la Query asociada a partir de ese id
+                pthread_mutex_lock(&mutex_workers); 
                 t_query* q = buscar_query_por_id(id_query);
-
+                pthread_mutex_unlock(&mutex_workers); 
                 if(q != NULL){
                     q->estado = EXIT;
                     q->worker_asignado = -1;
@@ -295,8 +300,9 @@ void* atender_worker(void* s){
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
                 worker_actual = crear_referencia_a_worker(id, conexion_con_worker);
+                pthread_mutex_lock(&mutex_workers);
                 list_add(workers_conectados, worker_actual);
-
+                pthread_mutex_unlock(&mutex_workers);
                 pthread_mutex_lock(&mutex_logs);
                 log_info(logger, "\n## Se conecta el Worker %d - Cantidad total de Workers: %d",
                          worker_actual->id, 
@@ -529,8 +535,9 @@ void* atender_worker(void* s){
 void* aceptar_conexiones(){
     while(1){
         // MASTER espera que QUERY CONTROL o WORKER se conecte
-        int conexion_con_modulo = accept(master_server, NULL, NULL);
-
+        int* conexion_con_modulo = malloc(sizeof(int));
+        *conexion_con_modulo = accept(master_server, NULL, NULL);
+        
         if(conexion_con_modulo < 0) {
             pthread_mutex_lock(&mutex_logs);
             log_error(logger_de_comunicacion, "MODULO QUERY CONTROL O WORKER NO PUDO CONECTARSE CON MASTER!");
@@ -540,11 +547,11 @@ void* aceptar_conexiones(){
         }
 
         //mandamos el handshake para verificar
-        conexion_t handshake = handshake_con_cliente(conexion_con_modulo);
+        conexion_t handshake = handshake_con_cliente(*conexion_con_modulo);
 
         if (handshake != QC_CON_MASTER && handshake != WORKER_CON_MASTER) {
             perror("Error en handshake!");
-            close(conexion_con_modulo);
+            close(*conexion_con_modulo);
             close(master_server);
             return NULL;
         }
@@ -555,8 +562,7 @@ void* aceptar_conexiones(){
             pthread_mutex_lock(&mutex_logs);
             log_debug(logger_de_comunicacion, "MODULO QUERY CONTROL CONECTO CON MASTER EXITOSAMENTE!");
             pthread_mutex_unlock(&mutex_logs);
-                conexion_con_qc = conexion_con_modulo;
-                pthread_create(&hilo_peticiones_qc, NULL, atender_qc, &conexion_con_qc);
+                pthread_create(&hilo_peticiones_qc, NULL, atender_qc, conexion_con_modulo);
                 pthread_detach(hilo_peticiones_qc);
                 break;
             
@@ -564,8 +570,7 @@ void* aceptar_conexiones(){
                 pthread_mutex_lock(&mutex_logs);
                 log_debug(logger_de_comunicacion, "MODULO WORKER CONECTO CON MASTER EXITOSAMENTE!");
                 pthread_mutex_unlock(&mutex_logs);
-                conexion_con_worker = conexion_con_modulo;
-                pthread_create(&hilo_peticiones_worker, NULL, atender_worker, &conexion_con_worker);
+                pthread_create(&hilo_peticiones_worker, NULL, atender_worker, conexion_con_modulo);
                 pthread_detach(hilo_peticiones_worker);
                 break;
             
@@ -578,7 +583,7 @@ void* aceptar_conexiones(){
                 log_error(logger_de_comunicacion, "Esperado: QC_CON_MASTER (%d) o WORKER_CON_MASTER (%d)", QC_CON_MASTER, WORKER_CON_MASTER);
                 pthread_mutex_unlock(&mutex_logs);
 
-                close(conexion_con_modulo);
+                close(*conexion_con_modulo);
                 break;
             }
         }
@@ -638,7 +643,6 @@ void liberar_master() {
 
     close(master_server);
     close(conexion_con_qc);
-    close(conexion_con_worker);
     log_destroy(logger);
     log_destroy(logger_de_comunicacion);
     config_destroy(config);
