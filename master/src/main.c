@@ -297,7 +297,9 @@ void* atender_worker(void* s){
                 int id;
                 payload_read(pack->payload, &id, sizeof(id));
                 worker_actual = crear_referencia_a_worker(id, conexion_con_worker);
+                pthread_mutex_lock(&mutex_workers);
                 list_add(workers_conectados, worker_actual);
+                pthread_mutex_unlock(&mutex_workers);
 
                 pthread_mutex_lock(&mutex_logs);
                 log_info(logger, "\n## Se conecta el Worker %d - Cantidad total de Workers: %d",
@@ -703,8 +705,11 @@ t_worker* buscar_worker_libre(){
 void asignar_a_worker(t_query* q, t_worker* worker_libre){
 
     //Configuro la query
+    pthread_mutex_lock(&mutex_queries);
     q->estado = EXEC;
     q->worker_asignado = worker_libre->id;
+    pthread_mutex_unlock(&mutex_queries);
+
 
     //Configuro el worker
     worker_libre->estado = OCUPADO;
@@ -1036,6 +1041,7 @@ void cancelar_query(t_query* q){
     else if (q->estado == EXEC){
         pthread_mutex_lock(&mutex_workers);
         if(worker_de_query != NULL){
+            pthread_mutex_unlock(&mutex_workers);
             paquete_t* paquete_cancelado = crear_paquete(DESALOJAR_QUERY, NULL);
             enviar_paquete(worker_de_query->conexion_worker, paquete_cancelado);
             liberar_paquete(paquete_cancelado);
@@ -1043,8 +1049,10 @@ void cancelar_query(t_query* q){
             pthread_mutex_lock(&mutex_logs);
             log_info(logger, "\n## Se desaloja la Query %d del Worker %d", q->id, worker_de_query->id);
             pthread_mutex_unlock(&mutex_logs);
+        } else {
+            pthread_mutex_unlock(&mutex_workers);
         }
-        pthread_mutex_unlock(&mutex_workers);
+        
          q->estado = EXIT;
          q->worker_asignado = -1;
 
