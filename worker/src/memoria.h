@@ -28,6 +28,10 @@ typedef struct{
 }t_tabla_paginas;
 
 typedef struct{
+    t_tabla_paginas* tabla;
+    t_pagina* pagina;
+} t_pagina_tabla; // Para el algoritmo de clock
+typedef struct{
     void* memoria;
     uint32_t tam_memoria;
     uint32_t tam_pagina;
@@ -36,6 +40,7 @@ typedef struct{
     t_list* tabla_paginas;
     uint32_t puntero_clock;
     t_algoritmo algoritmo; // LRU o CLOCK-M
+    t_pagina_tabla** tabla_inversa_marcos;
 }t_memoria_interna;
 typedef struct{
     bool fallo_pagina;
@@ -43,10 +48,6 @@ typedef struct{
     t_pagina* pagina;
     uint32_t marco_victima;
 } t_resultado_memoria;
-typedef struct{
-    t_tabla_paginas* tabla;
-    t_pagina* pagina;
-} t_pagina_tabla; // Para el algoritmo de clock
 
 extern t_log* logger;
 extern t_memoria_interna* memoria;
