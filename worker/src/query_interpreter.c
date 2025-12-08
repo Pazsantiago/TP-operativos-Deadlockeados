@@ -456,12 +456,16 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
             if (resultado.requiere_flush) {
                 t_pagina_tabla* victima = buscar_pagina_por_marco(memoria, resultado.marco_victima);
                 if (victima != NULL) {
-                    flush_pagina_a_storage(victima->tabla->file, victima->tabla->tag, victima->pagina->numero_pagina, resultado.marco_victima, query_id);
-
+                    char* file_V = strdup(victima->tabla->file);
+                    char* tag_V = strdup(victima->tabla->tag);
+                    uint32_t nro_bloque_V = victima->pagina->numero_pagina; 
+                    free(victima); // Libera la COPIA t_pagina_tabla
+                    flush_pagina_a_storage(file_V, tag_V, nro_bloque_V, resultado.marco_victima, query_id);
                     pthread_mutex_lock(&mutex_log);
                     log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, resultado.marco_victima, victima->tabla->file, victima->tabla->tag);
                     pthread_mutex_unlock(&mutex_log);
-                    free(victima);
+                    free(file_V);
+                    free(tag_V);
                 }
             }
 
@@ -578,11 +582,16 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
             if (resultado.requiere_flush) {
                 t_pagina_tabla* victima = buscar_pagina_por_marco(memoria, resultado.marco_victima);
                 if (victima != NULL) {
-                    flush_pagina_a_storage(victima->tabla->file, victima->tabla->tag, victima->pagina->numero_pagina, resultado.marco_victima, query_id);
+                    char* file_V = strdup(victima->tabla->file);
+                    char* tag_V = strdup(victima->tabla->tag);
+                    uint32_t nro_bloque_V = victima->pagina->numero_pagina; 
+                    free(victima); // Libera la COPIA t_pagina_tabla
+                    flush_pagina_a_storage(file_V, tag_V, nro_bloque_V, resultado.marco_victima, query_id);
                     pthread_mutex_lock(&mutex_log);
                     log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s", query_id, resultado.marco_victima, victima->tabla->file, victima->tabla->tag);
                     pthread_mutex_unlock(&mutex_log);
-                    free(victima);
+                    free(file_V);
+                    free(tag_V);
                 }
             }
             
@@ -1273,8 +1282,9 @@ bool parsear_file_tag(char* file_tag, char** nombre_archivo, char** nombre_etiqu
 void flush_files_modificados(uint32_t query_id) {
     // Itera sobre todas las tablas de páginas en memoria
     pthread_mutex_lock(&mutex_memoria);
-    for (int i = 0; i < list_size(memoria->tabla_paginas); i++) {
-        t_tabla_paginas* tabla = list_get(memoria->tabla_paginas, i);
+    t_list* tablas = dictionary_elements(memoria->tabla_paginas);
+    for (int i = 0; i < list_size(tablas); i++) {
+        t_tabla_paginas* tabla = list_get(tablas, i);
 
         // Verifica si hay páginas modificadas en esta tabla
         bool tiene_modificadas = false;
@@ -1293,6 +1303,7 @@ void flush_files_modificados(uint32_t query_id) {
             instruccion_flush(file_tag, query_id);
         }
     }
+    list_destroy(tablas);
     pthread_mutex_unlock(&mutex_memoria);
 }
 
