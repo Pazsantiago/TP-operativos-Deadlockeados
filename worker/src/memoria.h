@@ -37,7 +37,7 @@ typedef struct{
     uint32_t tam_pagina;
     uint32_t cant_marcos;
     bool* marcos_ocupados; //bitmap
-    t_list* tabla_paginas;
+    t_dictionary* tabla_paginas;
     uint32_t puntero_clock;
     t_algoritmo algoritmo; // LRU o CLOCK-M
     t_pagina_tabla** tabla_inversa_marcos;
@@ -82,5 +82,7 @@ t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco);
 t_pagina_tabla* obtener_victima_por_marco(t_memoria_interna* memoria, int marco);
 //convierte el char* del algoritmo de reemplazo por un enum del tipo t_algoritmo
 t_algoritmo string_a_enum(char* str);
+char* generar_clave_tabla(char* file, char* tag);
+
 
 #endif
