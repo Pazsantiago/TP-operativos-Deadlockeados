@@ -1,55 +1,62 @@
 #ifndef MEMORIA_H_
 #define MEMORIA_H_
 
+
 #include <utils/utils.h>
+
 
 extern pthread_mutex_t mutex_memoria;
 extern pthread_mutex_t mutex_log;
 // configuración de la memoria interna
 typedef enum{
-    LRU,
-    CLOCK_M
+   LRU,
+   CLOCK_M
 } t_algoritmo;
 //Estructura de una página
 typedef struct{
-    uint32_t numero_pagina;
-    uint32_t marco;
-    bool presente;
-    bool modificado;
-    bool uso;
-    unsigned long tiempo; //LRU
+   uint32_t numero_pagina;
+   uint32_t marco;
+   bool presente;
+   bool modificado;
+   bool uso;
+   unsigned long tiempo; //LRU
 }t_pagina;
+
 
 //Estructura de una tabla de páginas por File:Tag
 typedef struct{
-    char* file;
-    char* tag;
-    t_list* paginas;
+   char* file;
+   char* tag;
+   t_list* paginas;
 }t_tabla_paginas;
 
+
 typedef struct{
-    void* memoria;
-    uint32_t tam_memoria;
-    uint32_t tam_pagina;
-    uint32_t cant_marcos;
-    bool* marcos_ocupados; //bitmap
-    t_list* tabla_paginas;
-    uint32_t puntero_clock;
-    t_algoritmo algoritmo; // LRU o CLOCK-M
+   t_tabla_paginas* tabla;
+   t_pagina* pagina;
+} t_pagina_tabla; // Para el algoritmo de clock
+typedef struct{
+   void* memoria;
+   uint32_t tam_memoria;
+   uint32_t tam_pagina;
+   uint32_t cant_marcos;
+   bool* marcos_ocupados; //bitmap
+   t_dictionary* tabla_paginas;
+   uint32_t puntero_clock;
+   t_algoritmo algoritmo; // LRU o CLOCK-M
+   t_pagina_tabla** tabla_inversa_marcos;
 }t_memoria_interna;
 typedef struct{
-    bool fallo_pagina;
-    bool requiere_flush;
-    t_pagina* pagina;
-    uint32_t marco_victima;
+   bool fallo_pagina;
+   bool requiere_flush;
+   t_pagina* pagina;
+   uint32_t marco_victima;
 } t_resultado_memoria;
-typedef struct{
-    t_tabla_paginas* tabla;
-    t_pagina* pagina;
-} t_pagina_tabla; // Para el algoritmo de clock
+
 
 extern t_log* logger;
 extern t_memoria_interna* memoria;
+
 
 //Crea la memoría recibiendo el tamaño de página y el argoritmo definidos por config
 t_memoria_interna* crear_memoria(uint32_t tam_memoria, uint32_t tam_pagina, char* algoritmo);
@@ -77,9 +84,11 @@ t_tabla_paginas* traer_tabla(t_memoria_interna* memoria, char* file, char* tag);
 t_pagina* buscar_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina);
 //Devuelve una estructura con la página buscada por marco y la tabla a la que pertenece o NULL
 t_pagina_tabla* buscar_pagina_por_marco(t_memoria_interna* memoria, int marco);
-// Esta función encuentra la página por marco, incluso si ya fue desalojada (presente = false).
-t_pagina_tabla* obtener_victima_por_marco(t_memoria_interna* memoria, int marco);
 //convierte el char* del algoritmo de reemplazo por un enum del tipo t_algoritmo
 t_algoritmo string_a_enum(char* str);
+char* generar_clave_tabla(char* file, char* tag);
+
+
+
 
 #endif

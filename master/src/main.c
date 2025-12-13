@@ -447,14 +447,15 @@ void* atender_worker(void* s){
                 }
                 
                 pthread_mutex_lock(&mutex_exec);
-                for(int i = 0; i < list_size(cola_exec->elements); i++){
+                list_remove_element(cola_exec->elements,q_asociada);
+                /*for(int i = 0; i < list_size(cola_exec->elements); i++){
 
                     t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
 
                     if(q_a_eliminar_exec->id == q_asociada->id){
                         list_remove(cola_exec->elements, i);
                     }
-                } 
+                } */
                 pthread_mutex_unlock(&mutex_exec);
                 pthread_mutex_unlock(&mutex_queries);
 
@@ -501,14 +502,15 @@ void* atender_worker(void* s){
                 }
                 
                 pthread_mutex_lock(&mutex_exec);
-                for(int i = 0; i < list_size(cola_exec->elements); i++){
+                list_remove_element(cola_exec->elements,q_asociada);
+                /*for(int i = 0; i < list_size(cola_exec->elements); i++){
 
                     t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
 
                     if(q_a_eliminar_exec->id == q_asociada->id){
                         list_remove(cola_exec->elements, i);
                     }
-                }
+                }*/
                 pthread_mutex_unlock(&mutex_exec);
                 pthread_mutex_unlock(&mutex_queries);
 
@@ -1024,14 +1026,15 @@ void cancelar_query(t_query* q){
         // La removemos de la cola ready
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_ready);
-        for(int i = 0; i < list_size(cola_ready->elements); i++){
+        list_remove_element(cola_ready->elements,q);
+        /*for(int i = 0; i < list_size(cola_ready->elements); i++){
 
             t_query* q_a_eliminar_ready = list_get(cola_ready->elements, i);
 
             if(q_a_eliminar_ready->id == q->id){
             list_remove(cola_ready->elements, i);
             break;}
-        }
+        }*/
         pthread_mutex_unlock(&mutex_ready);
         pthread_mutex_unlock(&mutex_queries);
     }
@@ -1058,14 +1061,15 @@ void cancelar_query(t_query* q){
         // La removemos de la cola exec
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_exec);
-        for(int i = 0; i < list_size(cola_exec->elements); i++){
+        list_remove_element(cola_exec->elements,q);
+        /*for(int i = 0; i < list_size(cola_exec->elements); i++){
 
             t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
 
             if(q_a_eliminar_exec->id == q->id){
             list_remove(cola_exec->elements, i);
             break;}
-        }
+        }*/
         pthread_mutex_unlock(&mutex_exec);
         pthread_mutex_unlock(&mutex_queries);
     } 
