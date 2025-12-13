@@ -11,19 +11,45 @@ t_bitarray* bitarray_bloques;
 FILE* bit_file;
 int map_size;
 void* mappeo_bloques;
-t_bitarray* bitarray_bloques;
 t_dictionary* mutex_por_fs;
 pthread_mutex_t* mutex_bitmap;
 pthread_mutex_t mutex_log, mutex_dic_fs, mutex_workers, mutex_hashes;
-void* esMayor(void* a, void* b) {
-    int int_a = *(int*)a;
-    int int_b = *(int*)b;
-    intptr_t res = (int_a > int_b); // Para que no tire warnings
-    return (void*)res;
+pthread_mutex_t *mutex_blocks;
+
+// void* esMayor(void* a, void* b) {
+//     int int_a = *(int*)a;
+//     int int_b = *(int*)b;
+//     intptr_t res = (int_a > int_b); // Para que no tire warnings
+//     return (void*)res;
+// }
+
+bool esMayor(void* a, void* b) {
+    return *(int*)a > *(int*)b;
 }
 
 bool esMenor(void* a, void* b) {
     return *(int*)a < *(int*)b;
+}
+
+void actualizar_referencias_bloque_fisico(uint32_t query_id, char* path_bloque, int bloque_fisico){
+    pthread_mutex_lock(mutex_bitmap); 
+    struct stat info;
+    stat(path_bloque, &info);
+    int referencias = info.st_nlink; // Esto te da la cantidad de hard links al archivo que le pasaste por stat
+    if(referencias > 1){
+        bitarray_set_bit(bitarray_bloques, bloque_fisico);
+        pthread_mutex_lock(&mutex_log);
+        log_info(logger, "##<%d> - Bloque Físico Reservado - Número de Bloque: <%d>", query_id, bloque_fisico);
+        pthread_mutex_unlock(&mutex_log);
+    }else{
+        bitarray_clean_bit(bitarray_bloques, bloque_fisico);
+        pthread_mutex_lock(&mutex_log);
+        log_info(logger, "##<%d> - Bloque Físico Liberado - Número de Bloque: <%d>", query_id, bloque_fisico);
+        pthread_mutex_unlock(&mutex_log);
+    }
+    msync(mappeo_bloques, map_size, MS_SYNC);
+    pthread_mutex_unlock(mutex_bitmap);
+
 }
 
 int obtener_numero_de_bloque(char* bloque){
@@ -31,37 +57,46 @@ int obtener_numero_de_bloque(char* bloque){
     char* nombre_archivo = partes[string_array_size(partes) - 1];
 
     // nombre_archivo = "00000n.dat" o "block000n.dat"
-
+    bool hay_substring = false; 
     char** sin_extension = string_split(nombre_archivo, ".");
     char* bloque_str = sin_extension[0]; // "00000n" o "0000n"
     if(string_contains(bloque_str, "block")){ 
         // Esto es porque atoi() permite leer chars, pero si empieza con
         // un char devuelve directamente 0, que no es valido en ningun caso a excepción si del 0000.
         bloque_str = string_substring(bloque_str, 5, 4);
+        hay_substring = true;
     }
-
     int bloque_num = atoi(bloque_str);
+    if(hay_substring){
+        free(bloque_str);
+    }
     string_array_destroy(partes);
     string_array_destroy(sin_extension);
     return bloque_num;
 }
 
 void crear_hardlink(uint32_t query_id, char* file, char* tag, char* bloque_logico, char* bloque_fisico){
+    pthread_mutex_lock(mutex_bitmap); 
     link(bloque_fisico, bloque_logico);
     int logico = obtener_numero_de_bloque(bloque_logico);
     int fisico = obtener_numero_de_bloque(bloque_fisico);
+    pthread_mutex_unlock(mutex_bitmap); 
+    actualizar_referencias_bloque_fisico(query_id, bloque_fisico, fisico);      
     pthread_mutex_lock(&mutex_log);
     log_info(logger, "##<%d> - <%s>:<%s> Se agregó el hard link del bloque lógico <%d> al bloque físico <%d>", query_id, file, tag, logico, fisico);
     pthread_mutex_unlock(&mutex_log);
 }
 
 void eliminar_hardlink(uint32_t query_id, char* file, char* tag, char* bloque_logico, char* bloque_fisico){
-    remove(bloque_logico);
+    pthread_mutex_lock(mutex_bitmap); 
     int logico = obtener_numero_de_bloque(bloque_logico);
     int fisico = obtener_numero_de_bloque(bloque_fisico);
+    unlink(bloque_logico);
     pthread_mutex_lock(&mutex_log);
     log_info(logger, "##<%d> - <%s>:<%s> Se elimino el hard link del bloque lógico <%d> al bloque físico <%d>", query_id, file, tag, logico, fisico);
     pthread_mutex_unlock(&mutex_log);
+    pthread_mutex_unlock(mutex_bitmap); 
+    actualizar_referencias_bloque_fisico(query_id, bloque_fisico, fisico);
 }
 
 
@@ -148,14 +183,18 @@ t_list* obtener_bloques_logicos_de(char* bloques){
 //     return cantidad_archivos;
 // }
 
+
+
+
 void deduplicar_bloque_logico(uint32_t query_id, char* file, char* tag, char* logico, char* fisico, char* nuevo_fisico){
-    pthread_mutex_lock(mutex_bitmap); 
+    int indice_logico = obtener_numero_de_bloque(logico);
+    int indice_fisico = obtener_numero_de_bloque(fisico); 
+    int indice_fisico_nuevo = obtener_numero_de_bloque(nuevo_fisico);
     eliminar_hardlink(query_id, file, tag, logico, fisico);
     crear_hardlink(query_id, file, tag, logico, nuevo_fisico);
     pthread_mutex_lock(&mutex_log);
-    log_info(logger, "##<%d> - <%s>:<%s> Bloque Lógico <%d> se reasigna de <%d> a <%d>", query_id, file, tag, obtener_numero_de_bloque(logico), obtener_numero_de_bloque(fisico), obtener_numero_de_bloque(nuevo_fisico));
+    log_info(logger, "##<%d> - <%s>:<%s> Bloque Lógico <%d> se reasigna de <%d> a <%d>", query_id, file, tag, indice_logico, indice_fisico, indice_fisico_nuevo);
     pthread_mutex_unlock(&mutex_log);
-    pthread_mutex_unlock(mutex_bitmap); 
 }
 
 //Antes lo hacia asi, hasta que me di cuenta que el BLOCKS de metadata esta ordenado para justamente esto...
@@ -217,25 +256,6 @@ t_list* obtener_bloques_de(char* path){
     return bloques_fisicos;
 }
 
-void actualizar_referencias_bloque_fisico(uint32_t query_id, char* path_bloque, int bloque_fisico){
-    struct stat info;
-    stat(path_bloque, &info);
-    int referencias = info.st_nlink; // Esto te da la cantidad de hard links al archivo que le pasaste por stat
-    pthread_mutex_lock(mutex_bitmap); 
-    if(referencias > 1){
-        bitarray_set_bit(bitarray_bloques, bloque_fisico);
-        pthread_mutex_lock(&mutex_log);
-        log_info(logger, "##<%d> - Bloque Físico Reservado - Número de Bloque: <%d>", query_id, bloque_fisico);
-        pthread_mutex_unlock(&mutex_log);
-    }else{
-        bitarray_clean_bit(bitarray_bloques, bloque_fisico);
-        pthread_mutex_lock(&mutex_log);
-        log_info(logger, "##<%d> - Bloque Físico Liberado - Número de Bloque: <%d>", query_id, bloque_fisico);
-        pthread_mutex_unlock(&mutex_log);
-    }
-    pthread_mutex_unlock(mutex_bitmap);
-    msync(mappeo_bloques, map_size, MS_SYNC);
-}
 
 void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, t_list* bloques, int cantidad){
     char* logical_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
@@ -245,10 +265,12 @@ void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, t_li
     for(int i = 0; i < cantidad; i++){
         char* hard_link = string_from_format("%s/%06d.dat", logical_path, index);
         int bloque_fisico = *(int*)list_get(bloques, index);
+        pthread_mutex_lock(&mutex_blocks[bloque_fisico]);
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
         // char* fisico_path = obtener_path_bloque_fisico_asociado(ruta, hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
         eliminar_hardlink(query_id, file, tag, hard_link, fisico_path);
         actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
+        pthread_mutex_unlock(&mutex_blocks[bloque_fisico]);
         void* removed = list_remove(bloques, index);
         index--;
         free(removed);
@@ -264,7 +286,7 @@ void agregar_hard_links(uint32_t query_id, char* file, char* tag, int ultimo_hl,
     
     //int* block = malloc(sizeof(int));
     //*block = 0;
-
+    
     char* bloques_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
     for(int i = 0; i < cantidad; i++){
         
@@ -381,8 +403,8 @@ int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño)
         }
         agregar_hard_links(query_id, file, tag, ultimo_hl, lista_bloques, bloques);
     }
-
-    config_set_value(meta_config, "TAMAÑO", string_itoa(nuevo_tamaño));
+    char* new_size = string_itoa(nuevo_tamaño);
+    config_set_value(meta_config, "TAMAÑO", new_size);
     config_save(meta_config); // Guardado seguro bajo lock
     config_destroy(meta_config); 
     
@@ -390,6 +412,7 @@ int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño)
 
     // --- LIMPIEZA ---
     free(archivo);
+    free(new_size);
     free(meta);
     free(bloques_logicos);
     free(fs);
@@ -468,16 +491,17 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
         int bloque_fisico = *(int*)list_get(bloques, i);
 
         char* logico_dest = string_from_format("%s/%06d.dat", destino_lb, bloque_logico);
+        pthread_mutex_lock(&mutex_blocks[bloque_fisico]);
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
-
         crear_hardlink(query_id, file_destino, tag_destino, logico_dest, fisico_path);
         actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
+        pthread_mutex_unlock(&mutex_blocks[bloque_fisico]);
 
         free(logico_dest);
         free(fisico_path);
     }
-
-    config_set_value(meta_config_dest, "TAMAÑO", string_itoa(tamanio));
+    char* new_size = string_itoa(tamanio);
+    config_set_value(meta_config_dest, "TAMAÑO", new_size);
     config_set_value(meta_config_dest, "ESTADO", "WORK_IN_PROGRESS");
     config_save(meta_config_dest);
     config_destroy(meta_config_dest);
@@ -499,6 +523,7 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     pthread_mutex_unlock(mutex_fs);
 
     // Limpieza
+    free(new_size);
     free(origen_tag);
     free(destino_tag);
     free(destino_dir_file);
@@ -563,32 +588,27 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     char* logical_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
     
     t_list* bloques = obtener_bloques_de(origen);
-
     char* hashes = string_from_format("%s/blocks_hash_index.config", storage_config.punto_montaje);
     
     // OJO: blocks_hash_index es global. Debería tener su propio lock externo si iniciar_config falla,
     // pero asumo que solo escribimos en él. Lo ideal sería lockear mutex_hashes antes de iniciar_config(hashes)
     // si ese archivo cambia mucho, pero lo dejaremos así para no cambiar toda tu arquitectura.
     
-    t_config* hashes_config = iniciar_config(hashes);
-    
     pthread_mutex_lock(&mutex_hashes); // Lock global para los hashes
+    
+    t_config* hashes_config = iniciar_config(hashes);
     
     for(int i = 0; i < list_size(bloques); i++){
         // # ----------- Obtener hash del bloque lógico ------------
         void* buffer = malloc(block_size);
-        memset(buffer, 0, block_size); // Importante para evitar basura en el hash
-        
+        memset(buffer, '0', block_size); 
         int numero_fisico = *(int*)list_get(bloques, i);
         char* path_logico = string_from_format("%s/%06d.dat", logical_path, i);
+        // pthread_mutex_lock(&mutex_blocks[numero_fisico]);
         char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, numero_fisico);
-        
         FILE* bloque_fisico = fopen(path_fisico, "rb");
-        if(bloque_fisico) {
-            fread(buffer, block_size, 1, bloque_fisico);
-            fclose(bloque_fisico);
-        }
-        
+        fread(buffer, block_size, 1, bloque_fisico);
+        fclose(bloque_fisico);
         char *hash_actual = crypto_md5(buffer, block_size);
         
         // # ----------- Verificar si existe en hashes -------------
@@ -601,17 +621,15 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
             *entero_num_bloq = atoi(num_bloq);
             
             if(*entero_num_bloq != numero_fisico){
+                // pthread_mutex_lock(&mutex_blocks[*entero_num_bloq]);
                 char* nuevo_fisico = string_from_format("%s/%s.dat", blocks_path, bloque_hash);
-                
                 deduplicar_bloque_logico(query_id, file, tag, path_logico, path_fisico, nuevo_fisico);    
-                
                 void* replace = list_replace(bloques, i, entero_num_bloq);
-                // La deduplicación ya maneja los hardlinks, aquí actualizamos referencias internas
-                actualizar_referencias_bloque_fisico(query_id, path_fisico, numero_fisico);
-                actualizar_referencias_bloque_fisico(query_id, nuevo_fisico, *entero_num_bloq);
-                
                 free(replace); // Liberar el int viejo de la lista
                 free(nuevo_fisico);
+                // pthread_mutex_unlock(&mutex_blocks[*entero_num_bloq]);
+            }else{
+                free(entero_num_bloq);
             }
             free(num_bloq);
             // No liberar entero_num_bloq aquí, quedó en la lista
@@ -621,7 +639,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
             config_save(hashes_config); // Guardamos el nuevo hash
             free(f);
         }
-        
+        // pthread_mutex_unlock(&mutex_blocks[numero_fisico]);
         free(path_logico);
         free(path_fisico);
         free(buffer);
@@ -654,18 +672,21 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
 }
 
 int cantidad_de_referencias(char* path){
+    pthread_mutex_lock(mutex_bitmap); 
     struct stat info_fisico;
     stat(path, &info_fisico);
     int refs = info_fisico.st_nlink;
+    pthread_mutex_unlock(mutex_bitmap);
     return refs;
+
 }
 
-char* devolver_path_bloque_fisico_libre(uint32_t query_id){
+char* devolver_path_bloque_fisico_libre(){
     pthread_mutex_lock(mutex_bitmap);
     for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
         if(bitarray_test_bit(bitarray_bloques, i) == 0){
-            bitarray_set_bit(bitarray_bloques, i);
-            msync(mappeo_bloques, map_size, MS_SYNC);
+            // bitarray_set_bit(bitarray_bloques, i);
+            // msync(mappeo_bloques, map_size, MS_SYNC);
             char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, i);
             pthread_mutex_unlock(mutex_bitmap);
             return path_fisico;
@@ -673,6 +694,32 @@ char* devolver_path_bloque_fisico_libre(uint32_t query_id){
     }
     pthread_mutex_unlock(mutex_bitmap);
     return NULL;
+}
+
+char* verificar_estado_bloque_fisico(uint32_t query_id, char* file, char* tag, t_list* bloques, int bloque_logico){
+    int indice_fisico_actual = *(int*)list_get(bloques, bloque_logico);
+    char* ruta_logico = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
+    char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, indice_fisico_actual);
+    pthread_mutex_lock(&mutex_blocks[indice_fisico_actual]);
+    if(cantidad_de_referencias(path_fisico) > 1){
+        char* nuevo_path = devolver_path_bloque_fisico_libre();
+        if(nuevo_path == NULL){
+            free(ruta_logico);
+            free(path_fisico);
+            return NULL;
+        }
+        int* n = malloc(sizeof(int));
+        *n = obtener_numero_de_bloque(nuevo_path);
+        void* replace = list_replace(bloques, bloque_logico, n);
+        free(replace);
+        deduplicar_bloque_logico(query_id, file, tag, ruta_logico, path_fisico, nuevo_path);
+        free(path_fisico);
+        path_fisico = strdup(nuevo_path);
+        free(nuevo_path);
+    }
+    pthread_mutex_unlock(&mutex_blocks[indice_fisico_actual]);
+    free(ruta_logico);
+    return path_fisico;
 }
 
 int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, void* data){
@@ -728,35 +775,24 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         return ESCRITURA_FUERA_DE_LIMITE;
     }
 
-    int indice_fisico_actual = *(int*)list_get(bloques, bloque_logico);
-    char* path_fisico = string_from_format("%s/block%04d.dat", blocks_path, indice_fisico_actual);
 
     config_destroy(meta_config);
     free(meta);
     free(ruta);
     
-    char* ruta_logico = string_from_format("%s/%s/%s/logical_blocks/%06d.dat", files_path, file, tag, bloque_logico);
-    if(cantidad_de_referencias(path_fisico) > 1){
-        char* nuevo_path = devolver_path_bloque_fisico_libre(query_id);
-        if(nuevo_path == NULL){
-            free(ruta_logico);
-            free(path_fisico);            
-            free(fs);
-            // No liberar nuevo_path es NULL
-            list_destroy_and_destroy_elements(bloques, free);
-            pthread_mutex_unlock(mutex_fs);
-            return ESPACIO_INSUFICIENTE;
-        }
-        deduplicar_bloque_logico(query_id, file, tag, ruta_logico, path_fisico, nuevo_path);
-        int* n = malloc(sizeof(int));
-        *n = obtener_numero_de_bloque(nuevo_path);
-        void* replace = list_replace(bloques, bloque_logico, n);
-        free(replace);
-        free(path_fisico);
-        path_fisico = strdup(nuevo_path);
-        free(nuevo_path);
-    }
 
+    char* path_fisico = verificar_estado_bloque_fisico(query_id, file, tag, bloques, bloque_logico);
+    
+    if(path_fisico == NULL){
+        pthread_mutex_unlock(mutex_fs);
+        list_destroy_and_destroy_elements(bloques, free);
+        free(path_fisico);
+        free(fs);
+        return ESPACIO_INSUFICIENTE;
+    }
+    int indice_fisico_actual = obtener_numero_de_bloque(path_fisico);
+    pthread_mutex_lock(&mutex_blocks[indice_fisico_actual]);
+    
     FILE* f = fopen(path_fisico, "rb+");
     // >>>>> VALIDACIÓN FOPEN <<<<<
     if (f != NULL) {
@@ -764,14 +800,15 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         fwrite(data, block_size, 1, f);
         fclose(f);
     }
-    // >>>>>>>>>>>><<<<<<<<<<<<<<<<
 
+    
     char* ruta_meta = string_from_format("%s/%s/%s", files_path, file, tag);
     actualizar_bloques_metadata(ruta_meta, bloques);
-    actualizar_referencias_bloque_fisico(query_id, path_fisico, obtener_numero_de_bloque(path_fisico));    
-    free(ruta_logico);
+    pthread_mutex_unlock(&mutex_blocks[indice_fisico_actual]); 
+
     free(ruta_meta);
     free(path_fisico);
+
     list_destroy_and_destroy_elements(bloques, free);
     pthread_mutex_unlock(mutex_fs);
     free(fs);
@@ -808,20 +845,19 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
         pthread_mutex_unlock(mutex_fs);
         return LECTURA_FUERA_DE_LIMITE;
     }
-    
+    // int indice_fisico_actual = *(int*)list_get(bloques, bloque_logico);
+    // pthread_mutex_lock(&mutex_blocks[indice_fisico_actual]);
     char* fisico = string_from_format("%s/block%04d.dat", blocks_path, *(int*)list_get(bloques, bloque_logico));
     FILE* f = fopen(fisico, "rb");
     
-    // >>> VALIDACIÓN QUE FALTABA <<<
     if (f != NULL) {
         usleep(storage_config.retardo_acceso_bloque * 1000); 
-        fread(buffer, block_size, 1, f); 
+
+        fread(buffer, block_size, 1, f); //Block size = tamaño de elemento DEL BUFFER en bytes, 1 = cantidad de elementos DEL BUFFER
         fclose(f);
-    } else {
-        // Si falló fopen, devolvemos ceros para no romper el worker
-        memset(buffer, 0, block_size);
     }
-    // >>>>>>>>>>>><<<<<<<<<<<<<<<<<<
+  
+    // pthread_mutex_unlock(&mutex_blocks[indice_fisico_actual]);
 
     free(ruta);
     free(fisico);
@@ -854,9 +890,10 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
         char* hard_link = string_from_format("%s/%06d.dat", logical_path, i);
         int bloque_fisico = *(int*)list_get(lista_bloques, i);
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
+        pthread_mutex_lock(&mutex_blocks[bloque_fisico]);
         // char* fisico_path = obtener_path_bloque_fisico_asociado(hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
         eliminar_hardlink(query_id, file, tag, hard_link, fisico_path);
-        actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
+        pthread_mutex_unlock(&mutex_blocks[bloque_fisico]);
         free(hard_link);
         free(fisico_path);
     }
@@ -876,17 +913,20 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
     return OP_EXITOSA;
 }
 
-void inicializar_bitarray(){
-    // int map_size = ceil(CANT_BLOQ_FISICOS / 8);
-    int map_size = (CANT_BLOQ_FISICOS + 7) / 8; 
-    //Ceil, en caso de ser un decimal con coma, te devuelve el numero entero MAYOR mas cercano
-    //Ej: 2,67 = 3. 10,5 = 11.
-    // bit_file = fopen(bitmap_path, "a+");
+void inicializar_bitarray() {
+    map_size = (CANT_BLOQ_FISICOS + 7) / 8;
+
     bit_file = fopen(bitmap_path, "r+b");
-    if (!bit_file) bit_file = fopen(bitmap_path, "w+b");
-    int fildes = fileno(bit_file); 
-    ftruncate(fildes, map_size);
-    mappeo_bloques = mmap(NULL, map_size, PROT_WRITE | PROT_READ, MAP_SHARED, fildes, 0); 
+
+    // Si no existe, crear y truncar
+    if (bit_file == NULL) {
+        bit_file = fopen(bitmap_path, "w+b");
+        int fildes = fileno(bit_file);
+        ftruncate(fildes, map_size);
+    }
+
+    int fildes = fileno(bit_file);
+    mappeo_bloques = mmap(NULL, map_size, PROT_WRITE | PROT_READ, MAP_SHARED, fildes, 0);
     bitarray_bloques = bitarray_create_with_mode(mappeo_bloques, map_size, LSB_FIRST);
 }
 
@@ -935,7 +975,7 @@ void inicializar_bloques_fisicos(){
     mkdir(blocks_path, 0777);
     for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
         char* real_block = string_from_format("%s/block%04d.dat", blocks_path, i);
-        FILE* f = fopen(real_block, "wb");
+        FILE* f = fopen(real_block, "wb+");
         int sf = fileno(f);
         ftruncate(sf, block_size);
         if (!f) { perror("fopen"); free(real_block); continue; }
@@ -1007,6 +1047,7 @@ void configuracion_fresh_true(){
     char* logical_block0 = string_from_format("%s/000000.dat", path);
     char* real_block0 = string_from_format("%s/block0000.dat", blocks_path);
     link(real_block0, logical_block0);
+    inicializar_bitarray();
     bitarray_set_bit(bitarray_bloques, 0); //Aca estoy suponiendo que no hay un log de crear file <query> porque es fresh_start
     msync(mappeo_bloques, map_size, MS_SYNC);
     free(hashes);
@@ -1016,14 +1057,22 @@ void configuracion_fresh_true(){
     free(path);
 }
 
+void inicializar_mutex_bloques() {
+    mutex_blocks = malloc(sizeof(pthread_mutex_t) * CANT_BLOQ_FISICOS);
+
+    for (int i = 0; i < CANT_BLOQ_FISICOS; i++) {
+        pthread_mutex_init(&mutex_blocks[i], NULL);
+    }
+}
+
 void fs_init(){
-    inicializar_bitarray();
+    inicializar_mutex_bloques();
     if(storage_config.fresh_start){
         configuracion_fresh_true();
     }else{
+        inicializar_bitarray();
         inicializar_sem_fs();
     }
-
 }
 
 
@@ -1201,6 +1250,7 @@ void* atender_workers(void* s){
                 tag = payload_read_string(pack->payload);
                 payload_read(pack->payload, &bloque, sizeof(bloque));
                 void* contenido = malloc(block_size);
+                memset(contenido, '0', block_size);
                 payload_read(pack->payload, contenido, block_size); 
                 usleep(storage_config.retardo_operacion * 1000);
                 op = escribir_bloque(query_id, file, tag, bloque, contenido);
@@ -1218,6 +1268,7 @@ void* atender_workers(void* s){
 
             case LEER_BLOQUE:
                 buffer = calloc(1, block_size);
+                memset(buffer, '0', block_size);
                 payload_read(pack->payload, &query_id, sizeof(query_id));
                 file = payload_read_string(pack->payload); 
                 tag = payload_read_string(pack->payload);
@@ -1290,6 +1341,7 @@ void* aceptar_conexiones_con_worker(){
 
         if(conexion_con_worker < 0) {
             // log_error(logger_de_comunicacion, "MODULO WORKER NO PUDO CONECTARSE CON STORAGE!");
+            free(conexion_con_worker);
             liberar_storage();
             exit(EXIT_FAILURE);
         }
@@ -1333,32 +1385,9 @@ int main(int argc, char* argv[]) {
     storage_server = escuchar_conexiones_de("STORAGE y WORKER", storage_config.puerto_escucha, logger_de_comunicacion);
 
     //Hilo que queda esperando a que se vayan conectando concurrentemente los worker
-    
-    pthread_create(&hilo_conexion_workers, NULL, aceptar_conexiones_con_worker, NULL);
-    
     //Se inicia el filesystem
     fs_init();
-    
-    // crear_nuevo_file("File", "V1:0");
-    // truncar_archivo(0, "File", "V1:0", 16);
-    // truncar_archivo(0, "File", "V1:0", 0);
-    // crear_nuevo_file("File", "V1:1");
-    // truncar_archivo(0, "File", "V1:1", 16);
-    // // tag_de_file(0, "File", "Tag", "Fdes", "Tdes");
-    // escribir_bloque(0, "File", "V1:0", 0, "Pepe");
-    // escribir_bloque(0, "File", "V1:1", 0, "Pepe");
-    // commit_tag(0, "File", "V1:0");
-    // commit_tag(0, "File", "V1:1");
-    // void* buffer = malloc(block_size);
-    // leer_bloque(0, "File", "Tag", 0, buffer);
-    // log_info(logger, "ESte es el mensaje: %s", (char*)(buffer));
-    // free(buffer);
-    // eliminar_tag(0, "File", "Tag");
-    // for(int i = 0; i < CANT_BLOQ_FISICOS; i++){
-    //     log_info(logger, "ya que estamos, bit %d en estado: %d", i, bitarray_test_bit(bitarray_bloques, i));
-    // }
-    //Aca probar errores
-    
+    pthread_create(&hilo_conexion_workers, NULL, aceptar_conexiones_con_worker, NULL);
     pthread_join(hilo_conexion_workers, NULL);
     liberar_storage();
     return 0;
@@ -1404,6 +1433,12 @@ void destruir_sem(void* c){
     pthread_mutex_destroy(mutex);
 }
 
+void liberar_mutex_bloques(){
+    for (int i = 0; i < CANT_BLOQ_FISICOS; i++) {
+        pthread_mutex_destroy(&mutex_blocks[i]);
+    }
+    free(mutex_blocks);
+}
 void liberar_storage() {
     //Se libera memoria final
     close(storage_server);
@@ -1422,6 +1457,6 @@ void liberar_storage() {
     pthread_mutex_destroy(mutex_bitmap);
     free(mutex_bitmap);
     dictionary_destroy_and_destroy_elements(mutex_por_fs, destruir_sem);
+    liberar_mutex_bloques();
     fclose(bit_file);
 }
-
