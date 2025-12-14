@@ -580,19 +580,14 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         pthread_mutex_unlock(mutex_fs); // LIBERAR MUTEX ANTES DE SALIR
         return OP_EXITOSA;
     }
-    
-    // --- LÓGICA DE COMMIT Y HASHING ---
-    // Nota: 'origen' es lo mismo que 'destino' en este contexto, 
-    // pero mantengo tu variable para no romper tu lógica visual.
+
     char* origen = string_from_format("%s/%s/%s", files_path, file, tag);
     char* logical_path = string_from_format("%s/%s/%s/logical_blocks", files_path, file, tag);
     
     t_list* bloques = obtener_bloques_de(origen);
     char* hashes = string_from_format("%s/blocks_hash_index.config", storage_config.punto_montaje);
     
-    // OJO: blocks_hash_index es global. Debería tener su propio lock externo si iniciar_config falla,
-    // pero asumo que solo escribimos en él. Lo ideal sería lockear mutex_hashes antes de iniciar_config(hashes)
-    // si ese archivo cambia mucho, pero lo dejaremos así para no cambiar toda tu arquitectura.
+   
     
     pthread_mutex_lock(&mutex_hashes); // Lock global para los hashes
     
@@ -867,6 +862,30 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
     return OP_EXITOSA;
 }
 
+void verificar_hash_bloque(char* path_fisico){
+    pthread_mutex_lock(&mutex_hashes); // Lock global para los hashes
+    char* hashes = string_from_format("%s/blocks_hash_index.config", storage_config.punto_montaje);
+    t_config* hashes_config = iniciar_config(hashes);
+    
+    void* buffer = malloc(block_size);
+    memset(buffer, '0', block_size); 
+    FILE* bloque_fisico = fopen(path_fisico, "rb");
+    fread(buffer, block_size, 1, bloque_fisico);
+    fclose(bloque_fisico);
+    char *hash_actual = crypto_md5(buffer, block_size);
+    
+    // # ----------- Verificar si existe en hashes -------------
+    if(config_has_property(hashes_config, hash_actual) && cantidad_de_referencias(path_fisico) == 2){
+        config_remove_key(hashes_config, hash_actual);
+    }
+    config_save(hashes_config);
+    config_destroy(hashes_config);
+    free(hashes); 
+    free(buffer);
+    free(hash_actual);
+    pthread_mutex_unlock(&mutex_hashes); 
+}
+
 int eliminar_tag(uint32_t query_id, char* file, char* tag){
     if(strcmp(file, "initial_file") == 0){
         return OPERACION_PROHIBIDA;
@@ -890,6 +909,7 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
         char* hard_link = string_from_format("%s/%06d.dat", logical_path, i);
         int bloque_fisico = *(int*)list_get(lista_bloques, i);
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
+        verificar_hash_bloque(fisico_path);
         pthread_mutex_lock(&mutex_blocks[bloque_fisico]);
         // char* fisico_path = obtener_path_bloque_fisico_asociado(hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
         eliminar_hardlink(query_id, file, tag, hard_link, fisico_path);
@@ -1386,6 +1406,7 @@ int main(int argc, char* argv[]) {
 
     //Hilo que queda esperando a que se vayan conectando concurrentemente los worker
     //Se inicia el filesystem
+
     fs_init();
     pthread_create(&hilo_conexion_workers, NULL, aceptar_conexiones_con_worker, NULL);
     pthread_join(hilo_conexion_workers, NULL);
