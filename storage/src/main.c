@@ -494,8 +494,8 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
         pthread_mutex_lock(&mutex_blocks[bloque_fisico]);
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
         crear_hardlink(query_id, file_destino, tag_destino, logico_dest, fisico_path);
-        actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
         pthread_mutex_unlock(&mutex_blocks[bloque_fisico]);
+        // actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
 
         free(logico_dest);
         free(fisico_path);
@@ -913,8 +913,8 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
         pthread_mutex_lock(&mutex_blocks[bloque_fisico]);
         // char* fisico_path = obtener_path_bloque_fisico_asociado(hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
         eliminar_hardlink(query_id, file, tag, hard_link, fisico_path);
-        actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
         pthread_mutex_unlock(&mutex_blocks[bloque_fisico]);
+        actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
         free(hard_link);
         free(fisico_path);
     }
@@ -1245,7 +1245,6 @@ void* atender_workers(void* s){
                 free(tag_origen);
                 free(file_destino);
                 free(tag_destino);
-                // AQUI ESTABA EL ERROR: free(tag) eliminaba basura
                 break;
 
             case OP_COMMIT:
