@@ -80,8 +80,7 @@ void crear_hardlink(uint32_t query_id, char* file, char* tag, char* bloque_logic
     link(bloque_fisico, bloque_logico);
     int logico = obtener_numero_de_bloque(bloque_logico);
     int fisico = obtener_numero_de_bloque(bloque_fisico);
-    pthread_mutex_unlock(mutex_bitmap); 
-    actualizar_referencias_bloque_fisico(query_id, bloque_fisico, fisico);      
+    pthread_mutex_unlock(mutex_bitmap);       
     pthread_mutex_lock(&mutex_log);
     log_info(logger, "##<%d> - <%s>:<%s> Se agregó el hard link del bloque lógico <%d> al bloque físico <%d>", query_id, file, tag, logico, fisico);
     pthread_mutex_unlock(&mutex_log);
@@ -96,7 +95,6 @@ void eliminar_hardlink(uint32_t query_id, char* file, char* tag, char* bloque_lo
     log_info(logger, "##<%d> - <%s>:<%s> Se elimino el hard link del bloque lógico <%d> al bloque físico <%d>", query_id, file, tag, logico, fisico);
     pthread_mutex_unlock(&mutex_log);
     pthread_mutex_unlock(mutex_bitmap); 
-    actualizar_referencias_bloque_fisico(query_id, bloque_fisico, fisico);
 }
 
 
@@ -191,7 +189,9 @@ void deduplicar_bloque_logico(uint32_t query_id, char* file, char* tag, char* lo
     int indice_fisico = obtener_numero_de_bloque(fisico); 
     int indice_fisico_nuevo = obtener_numero_de_bloque(nuevo_fisico);
     eliminar_hardlink(query_id, file, tag, logico, fisico);
+    actualizar_referencias_bloque_fisico(query_id, fisico, indice_fisico);
     crear_hardlink(query_id, file, tag, logico, nuevo_fisico);
+    actualizar_referencias_bloque_fisico(query_id, nuevo_fisico, indice_fisico_nuevo);
     pthread_mutex_lock(&mutex_log);
     log_info(logger, "##<%d> - <%s>:<%s> Bloque Lógico <%d> se reasigna de <%d> a <%d>", query_id, file, tag, indice_logico, indice_fisico, indice_fisico_nuevo);
     pthread_mutex_unlock(&mutex_log);
@@ -913,6 +913,7 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
         pthread_mutex_lock(&mutex_blocks[bloque_fisico]);
         // char* fisico_path = obtener_path_bloque_fisico_asociado(hard_link, &bloque_fisico); //Bloque fisico a desreferenciar 
         eliminar_hardlink(query_id, file, tag, hard_link, fisico_path);
+        actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
         pthread_mutex_unlock(&mutex_blocks[bloque_fisico]);
         free(hard_link);
         free(fisico_path);
