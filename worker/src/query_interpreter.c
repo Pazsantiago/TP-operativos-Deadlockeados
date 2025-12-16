@@ -598,9 +598,6 @@ void instruccion_read(char* file_tag, int direccion_base, int tamanio, uint32_t 
             void* datos_pagina = solicitar_bloque_storage(nombre_archivo, nombre_etiqueta, pagina_actual, query_id);
 
             if (datos_pagina == NULL) {
-                pthread_mutex_lock(&mutex_log);
-                log_error(logger, "Query %d: Error al obtener bloque del Storage", query_id);
-                pthread_mutex_unlock(&mutex_log);
                 free(buffer_lectura);
                 free(nombre_archivo);
                 free(nombre_etiqueta);
@@ -1308,8 +1305,6 @@ void flush_files_modificados(uint32_t query_id) {
 
 void enviar_error_query_master(uint32_t query_id, uint32_t codigo_error) {
     uint32_t tam_payload = sizeof(uint32_t) + sizeof(uint32_t);
-
-    log_info(logger, "EL error es: %d!!!!", codigo_error);
 
     payload_t* payload = payload_create(tam_payload);
     payload_add(payload, &query_id, sizeof(uint32_t));
