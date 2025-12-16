@@ -476,9 +476,6 @@ void instruccion_write(char* file_tag, int direccion_base, char* contenido, uint
             void* datos_pagina = solicitar_bloque_storage(nombre_archivo, nombre_etiqueta, pagina_actual, query_id);
 
             if (datos_pagina == NULL) {
-                pthread_mutex_lock(&mutex_log);
-                log_error(logger, "Query %d: Error al obtener bloque del Storage para WRITE", query_id);
-                pthread_mutex_unlock(&mutex_log);
                 free(nombre_archivo);
                 free(nombre_etiqueta);
                 return;
