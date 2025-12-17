@@ -1055,7 +1055,7 @@ void cancelar_query(t_query* q){
             liberar_paquete(paquete_cancelado);
 
             pthread_mutex_lock(&mutex_logs);
-            log_info(logger, "\n## Se desaloja la Query %d del Worker (socket %d)", q->id, conexion_worker);
+            log_info(logger, "\n## Se desaloja la Query %d del Worker %d", q->id, worker_de_query->id);
             pthread_mutex_unlock(&mutex_logs);
         } else {
             pthread_mutex_lock(&mutex_logs);
