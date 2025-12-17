@@ -53,7 +53,7 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
         pagina->uso = false;
         pagina->modificado = false;
         pagina->marco = -1;
-        pagina->tiempo = 0;
+        pagina->tiempo = temporal_create();
         list_add(tabla->paginas,pagina);
         pthread_mutex_unlock(&mutex_memoria);
     }    
@@ -61,7 +61,8 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
     if (pagina != NULL && pagina->presente){
         pthread_mutex_lock(&mutex_memoria);
         pagina->uso = true;
-        pagina->tiempo = (unsigned long)time(NULL); // Para LRU
+        temporal_destroy(pagina->tiempo); // Para LRU
+        pagina->tiempo = temporal_create();
         respuesta.pagina = pagina;
         pthread_mutex_unlock(&mutex_memoria);
         return respuesta;
@@ -121,7 +122,6 @@ t_resultado_memoria escribir_memoria(t_memoria_interna* memoria, char* file, cha
 
     pagina->uso = true;
     pagina->modificado = true;
-    pagina->tiempo = (unsigned long)time(NULL);
     pthread_mutex_unlock(&mutex_memoria);
     return respuesta;
 }
@@ -148,15 +148,14 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
     
 
     t_pagina* pagina = buscar_pagina(tabla,nro_pagina);
-    if (pagina == NULL){
-        
+    if (pagina == NULL){        
         pagina = malloc(sizeof(t_pagina));
         pagina->numero_pagina = nro_pagina;
         pagina->presente = false;
         pagina->marco = -1;
         pagina->uso = false; // Agregado para consistencia
         pagina->modificado = false; // Agregado para consistencia
-        pagina->tiempo = 0; // Agregado para consistencia
+        pagina->tiempo = temporal_create(); // Para LRU    
         pthread_mutex_lock(&mutex_memoria);
         list_add(tabla->paginas, pagina);
         pthread_mutex_unlock(&mutex_memoria);
@@ -170,7 +169,7 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
        if (pagina_a_reemplazar != NULL) {
            pagina_a_reemplazar->presente = false;
            pagina_a_reemplazar->marco = -1;
-           
+           temporal_destroy(pagina_a_reemplazar->tiempo);
            // 3. Limpieza de tabla si la página reemplazada era la última
            if (paginas_presente(pagina_tabla_a_reemplazar->tabla) == 0) { 
                // Usamos la clave de la tabla que contenía la víctima
@@ -198,7 +197,7 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
     pagina->marco = marco;
     pagina->uso = true;
     pagina->modificado = false;
-    pagina->tiempo = (unsigned long)time(NULL);
+    pagina->tiempo = temporal_create(); // Para LRU
     memoria->marcos_ocupados[marco] = true;
 
     t_pagina_tabla* nuevo_registro = malloc(sizeof(t_pagina_tabla));
@@ -232,20 +231,28 @@ int buscar_marco_lru(t_memoria_interna* memoria){
         tabla = list_get(tablas,i);
         
         for (int j = 0; j < list_size(tabla->paginas); j++){
-            t_pagina* pagina = list_get(tabla->paginas,j);
-            if (pagina->presente){
-                if (p_victima == NULL || pagina->tiempo < p_victima->tiempo){
+            t_pagina* pagina = list_get(tabla->paginas,j);            
+            if (pagina->presente){            
+                int64_t tiempo_pagina = temporal_gettime(pagina->tiempo);
+                if (p_victima == NULL){
                     pthread_mutex_lock(&mutex_log);
                     log_info(logger,"NUEVA PAGINA VICTIMA: %d", pagina->numero_pagina);
                     pthread_mutex_unlock(&mutex_log);
-                    p_victima = pagina; 
-                    
-                    marco = p_victima->marco;              
-                }                
+                    p_victima = pagina;                     
+                    marco = p_victima->marco;
+                } else{
+                    int64_t tiempo_victima = temporal_gettime(p_victima->tiempo);
+                    if (tiempo_pagina > tiempo_victima){
+                        pthread_mutex_lock(&mutex_log);
+                        log_info(logger,"NUEVA PAGINA VICTIMA: %d", pagina->numero_pagina);
+                        pthread_mutex_unlock(&mutex_log);
+                        p_victima = pagina;                         
+                        marco = p_victima->marco;
+                    }                    
+                }                                
             }   
         }        
-    }
-    
+    }    
     list_destroy(tablas);
     //pthread_mutex_unlock(&mutex_memoria);
     return marco;
@@ -364,9 +371,9 @@ t_pagina* buscar_pagina(t_tabla_paginas* tabla, uint32_t numero_pagina){
         }
         
         if (pagina->numero_pagina == numero_pagina){
-            if (pagina->presente){
+            /*if (pagina->presente){
                 pagina->tiempo = (unsigned long)time(NULL);
-            }            
+            }*/            
             pthread_mutex_unlock(&mutex_memoria);
             return pagina;
         }        
