@@ -1016,7 +1016,16 @@ t_worker* buscar_worker_por_id(int id){
 } // funcion auxiliar para encontrar el worker asociado a la query a cancelar
 
 void cancelar_query(t_query* q){
-    t_worker* worker_de_query = buscar_worker_por_id(q->worker_asignado);
+    // Guardamos el id del worker para poder usarlo luego de actualizar la query
+    int worker_id = q->worker_asignado;
+    int conexion_worker = -1;
+    
+    pthread_mutex_lock(&mutex_workers);
+    t_worker* worker_de_query = buscar_worker_por_id(worker_id);
+    if(worker_de_query != NULL){
+        conexion_worker = worker_de_query->conexion_worker;
+    }
+    pthread_mutex_unlock(&mutex_workers);
 
     // Si la Query se encuentra en READY, se envia a EXIT directamente
     if(q->estado == READY){
@@ -1026,61 +1035,56 @@ void cancelar_query(t_query* q){
         // La removemos de la cola ready
         pthread_mutex_lock(&mutex_queries);
         pthread_mutex_lock(&mutex_ready);
-        list_remove_element(cola_ready->elements,q);
-        /*for(int i = 0; i < list_size(cola_ready->elements); i++){
-
-            t_query* q_a_eliminar_ready = list_get(cola_ready->elements, i);
-
-            if(q_a_eliminar_ready->id == q->id){
-            list_remove(cola_ready->elements, i);
-            break;}
-        }*/
+        list_remove_element(cola_ready->elements, q);
         pthread_mutex_unlock(&mutex_ready);
         pthread_mutex_unlock(&mutex_queries);
-    }
 
+        // No necesitamos avisar al worker porque no está en EXEC
+    }
     // Si la Query se encuentra en EXEC, se le notifica al Worker para que la desaloje
     else if (q->estado == EXEC){
-        pthread_mutex_lock(&mutex_workers);
-        if(worker_de_query != NULL){
-            pthread_mutex_unlock(&mutex_workers);
-            paquete_t* paquete_cancelado = crear_paquete(DESALOJAR_QUERY, NULL);
-            enviar_paquete(worker_de_query->conexion_worker, paquete_cancelado);
+        // Si tenemos una conexion valida, enviamos el comando de desalojo con payload correcto
+        if(conexion_worker != -1){
+            uint32_t id_query = (uint32_t) q->id;
+            payload_t* payload = payload_create(sizeof(uint32_t));
+            payload_add(payload, &id_query, sizeof(uint32_t));
+            paquete_t* paquete_cancelado = crear_paquete(DESALOJAR_QUERY, payload);
+            enviar_paquete(conexion_worker, paquete_cancelado);
+            // limpiamos bien
+            payload_destroy(payload);
             liberar_paquete(paquete_cancelado);
 
             pthread_mutex_lock(&mutex_logs);
-            log_info(logger, "\n## Se desaloja la Query %d del Worker %d", q->id, worker_de_query->id);
+            log_info(logger, "\n## Se desaloja la Query %d del Worker (socket %d)", q->id, conexion_worker);
             pthread_mutex_unlock(&mutex_logs);
         } else {
-            pthread_mutex_unlock(&mutex_workers);
+            pthread_mutex_lock(&mutex_logs);
+            log_warning(logger, "Intentando desalojar query %d pero no se encontró worker asociado", q->id);
+            pthread_mutex_unlock(&mutex_logs);
         }
-        
-         q->estado = EXIT;
-         q->worker_asignado = -1;
 
-        // La removemos de la cola exec
+        // Marcamos la query como EXIT y la removemos de exec con locks adecuados
         pthread_mutex_lock(&mutex_queries);
+        q->estado = EXIT;
+        q->worker_asignado = -1;
         pthread_mutex_lock(&mutex_exec);
-        list_remove_element(cola_exec->elements,q);
-        /*for(int i = 0; i < list_size(cola_exec->elements); i++){
-
-            t_query* q_a_eliminar_exec = list_get(cola_exec->elements, i);
-
-            if(q_a_eliminar_exec->id == q->id){
-            list_remove(cola_exec->elements, i);
-            break;}
-        }*/
+        list_remove_element(cola_exec->elements, q);
         pthread_mutex_unlock(&mutex_exec);
         pthread_mutex_unlock(&mutex_queries);
-    } 
-    pthread_mutex_lock(&mutex_workers);
-    //Finalmente liberamos el worker
-    if (worker_de_query != NULL) {
-        worker_de_query->estado = LIBRE;
-        worker_de_query->query_actual = -1;
     }
-    pthread_mutex_unlock(&mutex_workers);
+
+    // Finalmente, si el worker todavía existe, lo marcamos libre (buscamos por id).
+    if(worker_id != -1){
+        pthread_mutex_lock(&mutex_workers);
+        t_worker* w = buscar_worker_por_id(worker_id);
+        if (w != NULL) {
+            w->estado = LIBRE;
+            w->query_actual = -1;
+        }
+        pthread_mutex_unlock(&mutex_workers);
+    }
 }
+
 //******* FIN FUNCIONES PARA DESCONEXION QC*************
 
 //********* FUNCIONES PARA DESCONEXION WORKER**********
