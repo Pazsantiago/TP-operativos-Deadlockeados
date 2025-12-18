@@ -19,7 +19,7 @@ typedef struct{
    bool presente;
    bool modificado;
    bool uso;
-   unsigned long tiempo; //LRU
+   t_temporal *tiempo; //LRU
 }t_pagina;
 
 
