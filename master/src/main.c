@@ -1043,26 +1043,6 @@ void cancelar_query(t_query* q){
     }
     // Si la Query se encuentra en EXEC, se le notifica al Worker para que la desaloje
     else if (q->estado == EXEC){
-        // Si tenemos una conexion valida, enviamos el comando de desalojo con payload correcto
-        if(conexion_worker != -1){
-            uint32_t id_query = (uint32_t) q->id;
-            payload_t* payload = payload_create(sizeof(uint32_t));
-            payload_add(payload, &id_query, sizeof(uint32_t));
-            paquete_t* paquete_cancelado = crear_paquete(DESALOJAR_QUERY, payload);
-            enviar_paquete(conexion_worker, paquete_cancelado);
-            // limpiamos bien
-            payload_destroy(payload);
-            liberar_paquete(paquete_cancelado);
-
-            pthread_mutex_lock(&mutex_logs);
-            log_info(logger, "\n## Se desaloja la Query %d del Worker %d", q->id, worker_de_query->id);
-            pthread_mutex_unlock(&mutex_logs);
-        } else {
-            pthread_mutex_lock(&mutex_logs);
-            log_warning(logger, "Intentando desalojar query %d pero no se encontró worker asociado", q->id);
-            pthread_mutex_unlock(&mutex_logs);
-        }
-
         // Marcamos la query como EXIT y la removemos de exec con locks adecuados
         pthread_mutex_lock(&mutex_queries);
         q->estado = EXIT;
