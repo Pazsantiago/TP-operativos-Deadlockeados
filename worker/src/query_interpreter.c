@@ -7,8 +7,8 @@ void atender_master() {
     while(1) {
         paquete_t* pack = recibir_paquete(conexion_master);
         if(pack == NULL) {
-            log_error(logger, "Fallo al recibir paquete de MASTER");
-            break;
+            log_error(logger, "SE DESCONECTO EL MODULO MASTER, SALIENDO DE WORKER...");
+            exit(EXIT_FAILURE);
         }
 
         switch(pack->cod_op) {

@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
     
         if (pack == NULL)
         {
-            perror("Error al recibir paquete de CPU");
+            log_error(logger,"SE DESCONECTO EL MODULO MASTER, SALIENDO DE QUERY...");
             exit(EXIT_FAILURE);
         }
 

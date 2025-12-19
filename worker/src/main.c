@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
     payload_destroy(payload);
     liberar_paquete(pack);
     iniciar();
-
+    destruir_memoria(memoria);
     return 0;
 }
 
@@ -121,7 +121,7 @@ int obtener_tam_bloque_storage(int conexion) {
 
 void load_worker_config(char* path) {
     config = iniciar_config(path);
-
+    
     if(config == NULL) {
         fprintf(stderr, "Config invalido!\n");
         exit(EXIT_FAILURE);
