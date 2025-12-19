@@ -53,7 +53,6 @@ t_resultado_memoria leer_memoria(t_memoria_interna* memoria, char* file, char* t
         pagina->uso = false;
         pagina->modificado = false;
         pagina->marco = -1;
-        pagina->tiempo = temporal_create();
         list_add(tabla->paginas,pagina);
         pthread_mutex_unlock(&mutex_memoria);
     }    
@@ -150,7 +149,6 @@ void cargar_pagina(t_memoria_interna* memoria, char* file, char* tag, int nro_pa
     t_pagina* pagina = buscar_pagina(tabla,nro_pagina);
     if (pagina == NULL){
         
-        pagina = malloc(sizeof(t_pagina));
         pagina->numero_pagina = nro_pagina;
         pagina->presente = false;
         pagina->marco = -1;

@@ -81,9 +81,8 @@ int main(int argc, char* argv[]) {
     while(ejecutando){
         pack = recibir_paquete(conexion_master);
     
-        if (pack == NULL)
-        {
-            perror("Error al recibir paquete de CPU");
+        if(pack == NULL) {
+            log_error(logger, "SE DESCONECTO EL MODULO MASTER, SE FINALIZA QUERY...");
             exit(EXIT_FAILURE);
         }
 

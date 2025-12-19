@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
     payload_destroy(payload);
     liberar_paquete(pack);
     iniciar();
-
+    liberar_worker();
     return 0;
 }
 
@@ -144,6 +144,7 @@ void liberar_worker() {
     log_destroy(logger);
     log_destroy(logger_de_comunicacion);
     config_destroy(config);
+    destruir_memoria(memoria);
 }
 
 void iniciar() {
