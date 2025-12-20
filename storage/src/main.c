@@ -47,7 +47,6 @@ void actualizar_referencias_bloque_fisico(uint32_t query_id, char* path_bloque, 
         log_info(logger, "##<%d> - Bloque Físico Liberado - Número de Bloque: <%d>", query_id, bloque_fisico);
         pthread_mutex_unlock(&mutex_log);
     }
-    msync(mappeo_bloques, map_size, MS_SYNC);
     pthread_mutex_unlock(mutex_bitmap);
 
 }
@@ -193,6 +192,7 @@ void deduplicar_bloque_logico(uint32_t query_id, char* file, char* tag, char* lo
     crear_hardlink(query_id, file, tag, logico, nuevo_fisico);
     actualizar_referencias_bloque_fisico(query_id, nuevo_fisico, indice_fisico_nuevo);
     pthread_mutex_lock(&mutex_log);
+    msync(mappeo_bloques, map_size, MS_SYNC);
     log_info(logger, "##<%d> - <%s>:<%s> Bloque Lógico <%d> se reasigna de <%d> a <%d>", query_id, file, tag, indice_logico, indice_fisico, indice_fisico_nuevo);
     pthread_mutex_unlock(&mutex_log);
 }
@@ -276,6 +276,7 @@ void deasignar_ultimos_hard_links(uint32_t query_id, char* file, char* tag, t_li
         free(hard_link);
         free(fisico_path);
     }    
+    msync(mappeo_bloques, map_size, MS_SYNC);
     free(logical_path);
 }
 
@@ -300,6 +301,7 @@ void agregar_hard_links(uint32_t query_id, char* file, char* tag, int ultimo_hl,
         free(nuevo_hl);
     }
     actualizar_referencias_bloque_fisico(query_id, bloque0, 0);
+    msync(mappeo_bloques, map_size, MS_SYNC);
     free(bloques_path);
     free(bloque0);
 
@@ -485,6 +487,7 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
         free(logico_dest);
         free(fisico_path);
     }
+    msync(mappeo_bloques, map_size, MS_SYNC);
     char* new_size = string_itoa(tamanio);
     config_set_value(meta_config_dest, "TAMAÑO", new_size);
     config_set_value(meta_config_dest, "ESTADO", "WORK_IN_PROGRESS");
@@ -897,7 +900,7 @@ int eliminar_tag(uint32_t query_id, char* file, char* tag){
         free(hard_link);
         free(fisico_path);
     }
-    
+    msync(mappeo_bloques, map_size, MS_SYNC);
     char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
     remove(meta);
     rmdir(logical_path);
