@@ -235,17 +235,11 @@ int buscar_marco_lru(t_memoria_interna* memoria){
             if (pagina->presente){            
                 int64_t tiempo_pagina = temporal_gettime(pagina->tiempo);
                 if (p_victima == NULL){
-                    pthread_mutex_lock(&mutex_log);
-                    log_info(logger,"NUEVA PAGINA VICTIMA: %d", pagina->numero_pagina);
-                    pthread_mutex_unlock(&mutex_log);
                     p_victima = pagina;                     
                     marco = p_victima->marco;
                 } else{
                     int64_t tiempo_victima = temporal_gettime(p_victima->tiempo);
                     if (tiempo_pagina > tiempo_victima){
-                        pthread_mutex_lock(&mutex_log);
-                        log_info(logger,"NUEVA PAGINA VICTIMA: %d", pagina->numero_pagina);
-                        pthread_mutex_unlock(&mutex_log);
                         p_victima = pagina;                         
                         marco = p_victima->marco;
                     }                    
