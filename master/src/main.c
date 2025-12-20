@@ -131,9 +131,6 @@ void* atender_qc(void* s){
     pthread_mutex_lock(&mutex_qc);
     list_add(qc_conectados, qc_actual);
     pthread_mutex_unlock(&mutex_qc);
-    pthread_mutex_lock(&mutex_logs);
-    log_info(logger, "\nNuevo query control conectado: con id: %d", qc_actual->id); //no lo dice el enuciado pero lo agregamos
-    pthread_mutex_unlock(&mutex_logs);
     while(1){
         paquete_t* pack = recibir_paquete(conexion_con_qc);
 
@@ -144,7 +141,7 @@ void* atender_qc(void* s){
 
             pthread_mutex_lock(&mutex_workers);
             pthread_mutex_lock(&mutex_logs);    
-            log_info(logger, "\n## Desconexión de Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d", 
+            log_info(logger, "\n## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d", 
                             qc_actual->id,
                             qc_actual->query_asociada->prioridad,
                             list_size(workers_conectados));
@@ -270,9 +267,6 @@ void* atender_worker(void* s){
                 if(q != NULL){
                     q->estado = EXIT;
                     q->worker_asignado = -1;
-                    pthread_mutex_lock(&mutex_logs);
-                    log_info(logger, "\n## Query %d finalizada con error (Worker %d desconectado", id_query, worker_actual->id);
-                    pthread_mutex_unlock(&mutex_logs);
 
                     notificar_desconexion_a_qc(q);
                 }
@@ -357,11 +351,7 @@ void* atender_worker(void* s){
                     }
                 }
                 pthread_mutex_unlock(&mutex_queries);
-                
-                pthread_mutex_lock(&mutex_logs);
-                log_info(logger, "\n## Worker %d devolvió PC %u para query %d", 
-                         worker_actual->id, pc, query_id);
-                pthread_mutex_unlock(&mutex_logs);         
+                     
                 break;
             }
             case RESULTADO_LECTURA:
@@ -413,9 +403,6 @@ void* atender_worker(void* s){
                 payload_read(pack->payload, &id_query, sizeof(uint32_t));
                 uint32_t codigo_error;
                 payload_read(pack->payload, &codigo_error, sizeof(uint32_t));
-                pthread_mutex_lock(&mutex_logs);
-                log_info(logger, "EL error es: %d!!!!", codigo_error);
-                pthread_mutex_unlock(&mutex_logs);
                 pthread_mutex_lock(&mutex_queries);
                 t_query* q_asociada = buscar_query_por_id(id_query);
                 t_qc* qc_destino = NULL;
@@ -432,12 +419,6 @@ void* atender_worker(void* s){
 
                     reenviar_error_a_qc(qc_destino, codigo_error);
 
-                    pthread_mutex_lock(&mutex_logs);
-                    log_info(logger, "\n## Se envía un mensaje de error de la Query %d en el Worker %d al Query Control %d",
-                                    id_query,
-                                    worker_actual->id,
-                                    qc_destino->id); // la parte del qc no está en el log obligatorio pero supongo que es útil agregarlo
-                    pthread_mutex_unlock(&mutex_logs);
                 }
 
                 pthread_mutex_lock(&mutex_queries);
@@ -487,12 +468,6 @@ void* atender_worker(void* s){
                 if (qc_destino != NULL){ 
 
                     enviar_finalizacion_a_qc(qc_destino);
-                    pthread_mutex_lock(&mutex_logs);
-                    log_info(logger, "\n## Se envía un mensaje de finalización de la Query %d en el Worker %d al Query Control %d",
-                                    id_query,
-                                    worker_actual->id,
-                                    qc_destino->id); // la parte del qc no está en el log obligatorio pero supongo que es útil agregarlo
-                    pthread_mutex_unlock(&mutex_logs);
                 }
 
                 pthread_mutex_lock(&mutex_queries);
@@ -623,9 +598,7 @@ void destruir_query(void* query_ptr){
 }
 
 void liberar_master() {
-    pthread_mutex_lock(&mutex_logs);
-    log_info(logger, "Cerrando Master y liberando recursos...");
-    pthread_mutex_unlock(&mutex_logs);
+
 
     // libero todas las listas
     list_destroy_and_destroy_elements(workers_conectados, free);
@@ -1084,9 +1057,6 @@ void notificar_desconexion_a_qc(t_query* q){
         paquete_t* paquete = crear_paquete(FINALIZACION_QUERY, payload); //QC tendría que recibir y loguear esto
         enviar_paquete(qc_destino->conexion_qc, paquete);
 
-        pthread_mutex_lock(&mutex_logs);
-        log_info(logger, "\n## Notificada finalizacion con error de DESCONEXION WORKER de Query %d al QC %d", q->id, qc_destino->id);
-        pthread_mutex_unlock(&mutex_logs);
         
         payload_destroy(payload);
         liberar_paquete(paquete);

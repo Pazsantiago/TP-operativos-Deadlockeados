@@ -59,6 +59,8 @@ int main(int argc, char* argv[]) {
     //Query control intenta conectarse con Master
     conexion_master = conectarse_a_modulo("MASTER", qc_config.ip_master, qc_config.puerto_master, QC_CON_MASTER, logger_de_comunicacion);
 
+    log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", qc_config.ip_master, qc_config.puerto_master);
+
     int size = strlen(config) + sizeof(uint32_t) + strlen(query_path) + sizeof(uint32_t) + sizeof(prioridad);
     payload_t* payload = payload_create(size);
     paquete_t* pack = crear_paquete(MANDAR_QUERY, payload);
@@ -69,8 +71,8 @@ int main(int argc, char* argv[]) {
         printf("fallo al enviar el paquete a memoria");
         exit(EXIT_FAILURE);
     }
-    
 
+    log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", query_path, prioridad);
     payload_destroy(pack->payload);
     liberar_paquete(pack);
     // log_info
