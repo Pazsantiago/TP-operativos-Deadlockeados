@@ -101,7 +101,7 @@ void eliminar_hardlink(uint32_t query_id, char* file, char* tag, char* bloque_lo
 bool ya_existe_el_dir(char* dir){
     DIR* directorio = opendir(dir);
     if (directorio != NULL) {
-        closedir(directorio); // <--- IMPORTANTE: Cerrar lo que abrimos
+        closedir(directorio); // 
         return true;
     }
     return false;
@@ -241,7 +241,6 @@ t_list* obtener_bloques_de(char* path){
 
     char** blocks = config_get_array_value(meta_config, "BLOCKS");
     
-    // Validación adicional por si la key BLOCKS no existe
     if (blocks != NULL) {
         for(int i = 0; i < string_array_size(blocks); i++){
             int* n = malloc(sizeof(int)); 
@@ -340,29 +339,25 @@ void actualizar_bloques_metadata(char* ruta, t_list* lista_bloques){
 int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño){
     char* archivo = string_from_format("%s/%s/%s", files_path, file, tag);
     
-    // 1. Verificación básica de existencia (sin lock aún, operación de FS nativo)
     if(!ya_existe_el_dir(archivo)){
         free(archivo);
         return FILE_TAG_INEXISTENTE;
     } 
 
-    // 2. PREPARAR EL MUTEX (ANTES DE TOCAR METADATA)
     char* fs = string_from_format("%s:%s", file, tag);
     
     pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
     pthread_mutex_unlock(&mutex_dic_fs);
     
-    // 3. BLOQUEAR - ZONA CRÍTICA
     pthread_mutex_lock(mutex_fs);
 
-    // 4. AHORA ES SEGURO LEER LA METADATA
     char* meta = string_from_format("%s/metadata.config", archivo);
     t_config* meta_config = iniciar_config(meta);
 
     // Validación: Si falla iniciar_config (pudo ser borrado justo antes del lock)
     if(meta_config == NULL) {
-        pthread_mutex_unlock(mutex_fs); // Importante liberar
+        pthread_mutex_unlock(mutex_fs);
         free(archivo);
         free(meta);
         free(fs);
@@ -374,7 +369,7 @@ int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño)
         free(meta);
         free(fs); // Liberar recursos
         config_destroy(meta_config);
-        pthread_mutex_unlock(mutex_fs); // LIBERAR MUTEX ANTES DE SALIR
+        pthread_mutex_unlock(mutex_fs); 
         return ESCRITURA_NO_PERMITIDA;
     } 
 
@@ -383,7 +378,7 @@ int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño)
         free(meta);
         free(fs);
         config_destroy(meta_config);
-        pthread_mutex_unlock(mutex_fs); // LIBERAR MUTEX ANTES DE SALIR
+        pthread_mutex_unlock(mutex_fs); 
         return LIMITE_FISICO_EXCEDIDO;
     }
 
@@ -405,7 +400,7 @@ int truncar_archivo(uint32_t query_id, char* file, char* tag, int nuevo_tamaño)
     }
     char* new_size = string_itoa(nuevo_tamaño);
     config_set_value(meta_config, "TAMAÑO", new_size);
-    config_save(meta_config); // Guardado seguro bajo lock
+    config_save(meta_config); 
     config_destroy(meta_config); 
     
     actualizar_bloques_metadata(archivo, lista_bloques);
@@ -432,7 +427,6 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     char* destino_tag = string_from_format("%s/%s/%s", files_path, file_destino, tag_destino);
     char* destino_dir_file = string_from_format("%s/%s", files_path, file_destino);
     
-    // Verificaciones básicas de existencia (FS nativo)
     if (ya_existe_el_dir(destino_tag)) {
         free(origen_tag); free(destino_tag); free(destino_dir_file);
         return FILE_TAG_PREEXISTENTE;
@@ -442,20 +436,16 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
         return FILE_TAG_INEXISTENTE;
     }
 
-    // 2. OBTENER Y BLOQUEAR MUTEX DEL ORIGEN (CRÍTICO: HACERLO ANTES DE LEER METADATA)
     char* fs_key_origen = string_from_format("%s:%s", file, tag_origen);
     pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = dictionary_get(mutex_por_fs, fs_key_origen);
     pthread_mutex_unlock(&mutex_dic_fs);
     
-    // ZONA CRÍTICA DEL ORIGEN
-    pthread_mutex_lock(mutex_fs);
 
-    // 3. AHORA ES SEGURO LEER LA METADATA
+    pthread_mutex_lock(mutex_fs);
     char* meta_origen = string_from_format("%s/metadata.config", origen_tag);
     t_config* meta_config_origen = iniciar_config(meta_origen);
 
-    // Validación por si el archivo fue borrado justo antes del lock
     if(meta_config_origen == NULL){
         pthread_mutex_unlock(mutex_fs);
         free(origen_tag); free(destino_tag); free(destino_dir_file); 
@@ -465,17 +455,12 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
 
     int tamanio = config_get_int_value(meta_config_origen, "TAMAÑO");
     config_destroy(meta_config_origen);
-
-    // Obtenemos bloques de forma segura (ya tenemos el lock)
     t_list* bloques = obtener_bloques_de(origen_tag);
-
-    // 4. CREACIÓN DEL DESTINO (Operaciones de escritura)
     if (!ya_existe_el_dir(destino_dir_file))
         mkdir(destino_dir_file, 0777);
     
     mkdir(destino_tag, 0777);
 
-    // Configurar metadata destino
     char* meta_destino = string_from_format("%s/metadata.config", destino_tag);
     FILE* meta_file = fopen(meta_destino, "w"); // Crear archivo vacío
     fclose(meta_file);
@@ -495,7 +480,7 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
         char* fisico_path = string_from_format("%s/block%04d.dat", blocks_path, bloque_fisico);
         crear_hardlink(query_id, file_destino, tag_destino, logico_dest, fisico_path);
         pthread_mutex_unlock(&mutex_blocks[bloque_fisico]);
-        // actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
+        actualizar_referencias_bloque_fisico(query_id, fisico_path, bloque_fisico);
 
         free(logico_dest);
         free(fisico_path);
@@ -506,7 +491,6 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     config_save(meta_config_dest);
     config_destroy(meta_config_dest);
 
-    // Registrar nuevo mutex para el destino
     pthread_mutex_t* new_mutex = malloc(sizeof(pthread_mutex_t));
     pthread_mutex_init(new_mutex, NULL);
 
@@ -519,7 +503,6 @@ int tag_de_file(uint32_t query_id, char* file, char* tag_origen,
     // Actualizar BLOCKS en metadata destino
     actualizar_bloques_metadata(destino_tag, bloques);
 
-    // 5. FIN ZONA CRÍTICA ORIGEN
     pthread_mutex_unlock(mutex_fs);
 
     // Limpieza
@@ -546,21 +529,17 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         return FILE_TAG_INEXISTENTE;
     }
 
-    // 1. PREPARAR EL MUTEX (ANTES DE TOCAR METADATA)
     char* fs = string_from_format("%s:%s", file, tag);
     
     pthread_mutex_lock(&mutex_dic_fs);
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);
     pthread_mutex_unlock(&mutex_dic_fs);
 
-    // 2. BLOQUEAR - ZONA CRÍTICA
     pthread_mutex_lock(mutex_fs);
 
-    // 3. LECTURA SEGURA DE METADATA
     char* meta = string_from_format("%s/metadata.config", destino);
     t_config* meta_config = iniciar_config(meta);
 
-    // Validación por si falló la carga
     if(meta_config == NULL){
         pthread_mutex_unlock(mutex_fs);
         free(destino);
@@ -577,7 +556,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
         free(meta);
         free(fs);
         config_destroy(meta_config);
-        pthread_mutex_unlock(mutex_fs); // LIBERAR MUTEX ANTES DE SALIR
+        pthread_mutex_unlock(mutex_fs); 
         return OP_EXITOSA;
     }
 
@@ -589,7 +568,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
     
    
     
-    pthread_mutex_lock(&mutex_hashes); // Lock global para los hashes
+    pthread_mutex_lock(&mutex_hashes); 
     
     t_config* hashes_config = iniciar_config(hashes);
     
@@ -645,7 +624,7 @@ int commit_tag(uint32_t query_id, char* file, char* tag){
 
     // --- FINALIZAR COMMIT ---
     config_set_value(meta_config, "ESTADO", "COMMITED");
-    config_save(meta_config); // Guardado seguro bajo lock del FS
+    config_save(meta_config); 
     
     actualizar_bloques_metadata(origen, bloques);
     
@@ -739,7 +718,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
     char* meta = string_from_format("%s/%s/%s/metadata.config", files_path, file, tag);
     t_config* meta_config = iniciar_config(meta);
 
-    // >>>>> VALIDACIÓN CRÍTICA QUE FALTABA <<<<<
+
     if(meta_config == NULL){
         pthread_mutex_unlock(mutex_fs);
         free(ruta);
@@ -747,7 +726,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
         free(fs);
         return FILE_TAG_INEXISTENTE;
     }
-    // >>>>>>>>>>>>>>>>>>>><<<<<<<<<<<<<<<<<<<<<<
+
 
     if(strcmp(config_get_string_value(meta_config, "ESTADO"), "COMMITED") == 0){
         free(ruta);
@@ -789,7 +768,7 @@ int escribir_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico,
     pthread_mutex_lock(&mutex_blocks[indice_fisico_actual]);
     
     FILE* f = fopen(path_fisico, "rb+");
-    // >>>>> VALIDACIÓN FOPEN <<<<<
+
     if (f != NULL) {
         usleep(storage_config.retardo_acceso_bloque * 1000);
         fwrite(data, block_size, 1, f);
@@ -824,7 +803,7 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
     pthread_mutex_t* mutex_fs = (pthread_mutex_t*)dictionary_get(mutex_por_fs, fs);   
     pthread_mutex_unlock(&mutex_dic_fs);
     
-    // Seguridad: si borraron el tag mientras esperabamos
+
     if (mutex_fs == NULL) {
         free(ruta); free(fs);
         return FILE_TAG_INEXISTENTE;
@@ -863,7 +842,7 @@ int leer_bloque(uint32_t query_id, char* file, char* tag, int bloque_logico, voi
 }
 
 void verificar_hash_bloque(char* path_fisico){
-    pthread_mutex_lock(&mutex_hashes); // Lock global para los hashes
+    pthread_mutex_lock(&mutex_hashes); 
     char* hashes = string_from_format("%s/blocks_hash_index.config", storage_config.punto_montaje);
     t_config* hashes_config = iniciar_config(hashes);
     
@@ -1150,7 +1129,6 @@ void* atender_workers(void* s){
     while(1){
         paquete_t* pack = recibir_paquete(conexion_con_worker);
 
-        // Inicializamos SIEMPRE en NULL para seguridad
         char* file = NULL; 
         char* tag = NULL;
         void* buffer = NULL;

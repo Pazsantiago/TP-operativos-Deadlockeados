@@ -1018,14 +1018,8 @@ t_worker* buscar_worker_por_id(int id){
 void cancelar_query(t_query* q){
     // Guardamos el id del worker para poder usarlo luego de actualizar la query
     int worker_id = q->worker_asignado;
-    int conexion_worker = -1;
     
-    pthread_mutex_lock(&mutex_workers);
-    t_worker* worker_de_query = buscar_worker_por_id(worker_id);
-    if(worker_de_query != NULL){
-        conexion_worker = worker_de_query->conexion_worker;
-    }
-    pthread_mutex_unlock(&mutex_workers);
+    
 
     // Si la Query se encuentra en READY, se envia a EXIT directamente
     if(q->estado == READY){
